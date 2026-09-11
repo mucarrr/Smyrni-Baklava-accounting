@@ -1,0 +1,119 @@
+import { Types } from "mongoose";
+import { Material } from "@/lib/models/Material";
+import { StockMovement } from "@/lib/models/StockMovement";
+import { Recipe } from "@/lib/models/Product";
+import { roundMoney, vatAmount } from "@/lib/vat";
+
+type MovementInput = {
+  materialId: string | Types.ObjectId;
+  type: "opening" | "purchase" | "consume" | "adjust";
+  qty: number;
+  unitPrice?: number;
+  vatRate?: number;
+  date: Date;
+  note?: string;
+  code?: string;
+  expiryDate?: Date;
+  sourceMovementId?: string | Types.ObjectId;
+  partyId?: string | Types.ObjectId;
+  purchaseId?: string | Types.ObjectId;
+  saleId?: string | Types.ObjectId;
+};
+
+/** Stok hareketi yazar; alımda lastPurchasePrice günceller */
+export async function applyStockMovement(input: MovementInput) {
+  const material = await Material.findById(input.materialId);
+  if (!material) throw new Error("Hammadde bulunamadı");
+
+  const qty = input.qty;
+  if (qty === 0) throw new Error("Miktar 0 olamaz");
+
+  if (material.qtyOnHand + qty < -0.0001) {
+    throw new Error(
+      `Yetersiz stok: ${material.name} (kalan ${material.qtyOnHand})`
+    );
+  }
+
+  if (input.type === "consume" && input.sourceMovementId) {
+    const source = await StockMovement.findById(input.sourceMovementId);
+    if (!source || source.type !== "opening") {
+      throw new Error("Kaynak stok satırı bulunamadı");
+    }
+    if (String(source.materialId) !== String(material._id)) {
+      throw new Error("Satır bu hammaddeye ait değil");
+    }
+    const prior = await StockMovement.find({
+      type: "consume",
+      sourceMovementId: source._id,
+    }).lean();
+    const used = prior.reduce((s, m) => s + Math.abs(m.qty), 0);
+    const remaining = roundMoney(source.qty - used);
+    const need = Math.abs(qty);
+    if (need > remaining + 0.0001) {
+      throw new Error(
+        `Kalan miktardan fazla olamaz (kalan: ${remaining})`
+      );
+    }
+  }
+
+  material.qtyOnHand = roundMoney(material.qtyOnHand + qty);
+
+  const unitPrice = input.unitPrice ?? material.lastPurchasePrice ?? 0;
+  if (input.type === "purchase" || input.type === "opening") {
+    if (unitPrice > 0) material.lastPurchasePrice = unitPrice;
+  }
+
+  const code = (input.code ?? material.code ?? "").trim();
+  if (input.type === "opening" && code && !material.code) {
+    material.code = code;
+  }
+
+  await material.save();
+
+  return StockMovement.create({
+    materialId: material._id,
+    type: input.type,
+    qty,
+    unitPrice,
+    vatRate: input.vatRate ?? material.vatRate,
+    date: input.date,
+    note: input.note ?? "",
+    code,
+    expiryDate: input.expiryDate,
+    sourceMovementId: input.sourceMovementId,
+    partyId: input.partyId,
+    purchaseId: input.purchaseId,
+    saleId: input.saleId,
+  });
+}
+
+export async function unitCostForProduct(productId: string | Types.ObjectId) {
+  const recipe = await Recipe.findOne({ productId }).lean();
+  if (!recipe?.lines?.length) return 0;
+
+  let total = 0;
+  for (const line of recipe.lines) {
+    const mat = await Material.findById(line.materialId).lean();
+    if (!mat) continue;
+    const waste = 1 + (recipe.wastePercent ?? 0) / 100;
+    total += line.qty * (mat.lastPurchasePrice ?? 0) * waste;
+  }
+  return roundMoney(total);
+}
+
+export function purchaseTotals(
+  lines: { qty: number; unitPriceNet: number; vatRate: number }[]
+) {
+  let totalNet = 0;
+  let totalVat = 0;
+  for (const line of lines) {
+    const net = line.qty * line.unitPriceNet;
+    totalNet += net;
+    totalVat += vatAmount(net, line.vatRate);
+  }
+  return {
+    totalNet: roundMoney(totalNet),
+    totalVat: roundMoney(totalVat),
+    totalGross: roundMoney(totalNet + totalVat),
+  };
+}

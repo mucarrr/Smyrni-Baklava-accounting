@@ -1,0 +1,49 @@
+---
+description: Symrni imalathane muhasebe — platform, stack, kapsam kararları
+alwaysApply: true
+---
+
+# Symrni Accounting — Proje Kararları
+
+## Bağımsızlık (sert kural)
+
+- Bu proje **tamamen ayrı platform**: ayrı repo, ayrı deploy, ayrı MongoDB, ayrı auth.
+- `symrni-baklava` veya başka siteden **kod, model, veri, sync, API, ürün, fiyat kopyalama yok**.
+- Sıfırdan yazılacak. Eski siteye referans / entegrasyon önerme.
+
+## Stack
+
+- Next.js (App Router) + TypeScript + Tailwind + MongoDB/Mongoose + NextAuth
+- Aynı stack yeterli; Postgres/Prisma’ya geçme önerisi yapma (sorulmadıkça)
+- UI dili: **yalnızca Türkçe**
+- Para birimi: **EUR**
+
+## Kullanıcı
+
+- İç araç: muhasebeden sorumlu kişi / ortak
+- Public e-ticaret yok
+
+## Kapsam (hedef; detaylar kullanıcıdan gelecek)
+
+- Hammadde alım / stok (açılış stoğu manuel → girdi-çıktı)
+- Reçete (BOM) + birim maliyet
+- Üretim emri / fire
+- Satış ↔ maliyet (COGS)
+- Cari (tedarikçi / mağaza)
+- Kasa-banka
+- KDV / Yunan muhasebe alanları (basit)
+- Personel / maaş (sonra)
+- Print çıktıları (stok, cari, üretim fişi vb.)
+- **e-timologio / myDATA entegrasyonu sonra** — v1’e alma
+
+## v1 kararları (kilitli)
+
+- **Şube günlük tepsi girişi:** var (sevkiyat/satış)
+- **Stok maliyeti:** son alım fiyatı (last purchase price), FIFO/ortalama değil
+- KDV oranları malzeme/hareket seviyesinde (%13 / %24 tipik)
+
+## Geliştirme tarzı
+
+- Kullanıcı detayları parça parça verecek; verilen kapsama göre ilerle
+- Varsayıma dayalı master data uydurma; eksikse sor
+- Excel’den migrasyon mantığı: önce manuel stok, sonra hareketler

@@ -1,0 +1,39 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { connectDb } from "@/lib/mongodb";
+import { requireSession } from "@/lib/api";
+import { Material, MATERIAL_CATEGORIES, MATERIAL_UNITS } from "@/lib/models/Material";
+
+const updateSchema = z.object({
+  name: z.string().min(1).optional(),
+  code: z.string().trim().optional(),
+  unit: z.enum(MATERIAL_UNITS).optional(),
+  category: z.enum(MATERIAL_CATEGORIES).optional(),
+  vatRate: z.union([z.literal(0), z.literal(0.13), z.literal(0.24)]).optional(),
+  notes: z.string().optional(),
+  active: z.boolean().optional(),
+});
+
+export async function PATCH(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { error } = await requireSession();
+  if (error) return error;
+
+  const { id } = await params;
+  const body = await req.json();
+  const parsed = updateSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+  }
+
+  await connectDb();
+  const item = await Material.findByIdAndUpdate(id, parsed.data, {
+    new: true,
+  }).lean();
+  if (!item) {
+    return NextResponse.json({ error: "Hammadde bulunamadı" }, { status: 404 });
+  }
+  return NextResponse.json(item);
+}
