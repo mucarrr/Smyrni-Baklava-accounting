@@ -84,7 +84,7 @@ export default function StokDetayPage() {
                   <th className="pb-2 font-medium">Değer (KDV’li)</th>
                   <th className="pb-2 font-medium">Ayın 1’i stok</th>
                   <th className="pb-2 font-medium">Ay içi kullanılan</th>
-                  <th className="pb-2 font-medium">Kullanılan tutar</th>
+                  <th className="pb-2 font-medium">Kullanılan tutar (KDV’li)</th>
                 </tr>
               </thead>
               <tbody>

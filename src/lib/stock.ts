@@ -87,6 +87,66 @@ export async function applyStockMovement(input: MovementInput) {
   });
 }
 
+/** Açılış satırı düzenle — sadece manuel alanlar */
+export async function updateOpeningMovement(
+  id: string,
+  patch: {
+    date: Date;
+    qty: number;
+    unitPrice: number;
+    code?: string;
+    expiryDate?: Date | null;
+  }
+) {
+  const mov = await StockMovement.findById(id);
+  if (!mov || mov.type !== "opening") {
+    throw new Error("Açılış satırı bulunamadı");
+  }
+
+  const qty = Math.abs(patch.qty);
+  if (!(qty > 0)) throw new Error("Miktar 0’dan büyük olmalı");
+  if (patch.unitPrice < 0) throw new Error("Birim fiyat geçersiz");
+
+  const consumes = await StockMovement.find({
+    type: "consume",
+    sourceMovementId: mov._id,
+  }).lean();
+  const used = consumes.reduce((s, m) => s + Math.abs(m.qty), 0);
+  if (qty + 0.0001 < used) {
+    throw new Error(
+      `Giriş miktarı kullanılanın altına inemez (kullanılan: ${roundMoney(used)})`
+    );
+  }
+
+  const material = await Material.findById(mov.materialId);
+  if (!material) throw new Error("Hammadde bulunamadı");
+
+  const delta = roundMoney(qty - mov.qty);
+  if (material.qtyOnHand + delta < -0.0001) {
+    throw new Error(
+      `Yetersiz stok: ${material.name} (kalan ${material.qtyOnHand})`
+    );
+  }
+
+  material.qtyOnHand = roundMoney(material.qtyOnHand + delta);
+  if (patch.unitPrice > 0) {
+    material.lastPurchasePrice = patch.unitPrice;
+  }
+  await material.save();
+
+  mov.date = patch.date;
+  mov.qty = qty;
+  mov.unitPrice = patch.unitPrice;
+  mov.code = (patch.code ?? mov.code ?? "").trim();
+  if (patch.expiryDate === null) {
+    mov.set("expiryDate", null);
+  } else if (patch.expiryDate) {
+    mov.expiryDate = patch.expiryDate;
+  }
+  await mov.save();
+  return mov;
+}
+
 export async function unitCostForProduct(productId: string | Types.ObjectId) {
   const recipe = await Recipe.findOne({ productId }).lean();
   if (!recipe?.lines?.length) return 0;

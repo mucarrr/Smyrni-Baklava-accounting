@@ -15,6 +15,7 @@ import {
   formatQty,
   formatDateTr,
   dateInputToIso,
+  toDateInputValue,
 } from "@/lib/utils";
 import { grossFromNet, vatAmount } from "@/lib/vat";
 
@@ -70,6 +71,15 @@ export default function StokPage() {
   const [usedDraft, setUsedDraft] = useState<Record<string, string>>({});
   const [usedRowError, setUsedRowError] = useState<Record<string, string>>({});
   const [usedBusy, setUsedBusy] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState({
+    date: "",
+    code: "",
+    expiryDate: "",
+    qty: "",
+    unitPrice: "",
+  });
+  const [editBusy, setEditBusy] = useState(false);
 
   async function load() {
     const [matRes, openRes, useRes] = await Promise.all([
@@ -403,6 +413,82 @@ export default function StokPage() {
     return `/stok/${encodeURIComponent(nameKey)}`;
   }
 
+  function startEdit(r: {
+    _id: string;
+    date: string;
+    code: string;
+    expiryDate?: string;
+    originalQty: number;
+    unitPrice: number;
+  }) {
+    setEditingId(r._id);
+    setEditDraft({
+      date: toDateInputValue(r.date),
+      code: r.code === "—" ? "" : r.code,
+      expiryDate: toDateInputValue(r.expiryDate),
+      qty: String(r.originalQty),
+      unitPrice: String(r.unitPrice),
+    });
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setEditBusy(false);
+  }
+
+  async function saveEdit(rowId: string, usedQty: number) {
+    if (!editDraft.date.trim()) {
+      setMsgError(true);
+      setMsg("Giriş tarihi zorunlu");
+      return;
+    }
+    const qty = Number(editDraft.qty);
+    const unitPrice = Number(editDraft.unitPrice);
+    if (!(qty > 0)) {
+      setMsgError(true);
+      setMsg("Miktar zorunlu ve 0’dan büyük olmalı");
+      return;
+    }
+    if (editDraft.unitPrice === "" || Number.isNaN(unitPrice) || unitPrice < 0) {
+      setMsgError(true);
+      setMsg("Birim fiyat zorunlu");
+      return;
+    }
+    if (qty + 0.0001 < usedQty) {
+      setMsgError(true);
+      setMsg(
+        `Giriş miktarı kullanılanın altına inemez (kullanılan: ${usedQty})`
+      );
+      return;
+    }
+
+    setEditBusy(true);
+    const res = await fetch(`/api/stock-movements/${rowId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        date: dateInputToIso(editDraft.date),
+        qty,
+        unitPrice,
+        code: editDraft.code.trim(),
+        expiryDate: editDraft.expiryDate
+          ? dateInputToIso(editDraft.expiryDate)
+          : null,
+      }),
+    });
+    const data = await res.json();
+    setEditBusy(false);
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg(data.error ?? "Satır güncellenemedi");
+      return;
+    }
+    setEditingId(null);
+    setMsgError(false);
+    setMsg("Satır güncellendi");
+    load();
+  }
+
   return (
     <div>
       <PageHeader
@@ -604,9 +690,20 @@ export default function StokPage() {
                 </div>
 
                 {isOpen ? (
-                  <div className="border-t border-(--line) bg-[#f4f6f5] px-3 py-2">
+                  <div className="border-t border-(--line) bg-[#f4f6f5] px-2 py-2">
                     {g.rows.length ? (
-                      <table className="w-full text-left text-sm">
+                      <table className="w-full table-fixed text-left text-sm">
+                        <colgroup>
+                          <col style={{ width: "13%" }} />
+                          <col style={{ width: "7%" }} />
+                          <col style={{ width: "13%" }} />
+                          <col style={{ width: "10%" }} />
+                          <col style={{ width: "10%" }} />
+                          <col style={{ width: "10%" }} />
+                          <col style={{ width: "11%" }} />
+                          <col style={{ width: "20%" }} />
+                          <col style={{ width: "6%" }} />
+                        </colgroup>
                         <thead className="text-xs text-(--muted)">
                           <tr>
                             <th className="py-1 font-medium">Tarih</th>
@@ -614,99 +711,286 @@ export default function StokPage() {
                             <th className="py-1 font-medium">SKT</th>
                             <th className="py-1 font-medium">Miktar</th>
                             <th className="py-1 font-medium">Birim fiyat</th>
-                            <th className="py-1 font-medium">KDV tutarı</th>
-                            <th className="py-1 font-medium">Değer (KDV’li)</th>
+                            <th className="py-1 font-medium">KDV</th>
+                            <th className="py-1 font-medium">Değer</th>
                             <th className="py-1 font-medium">Kullanılan</th>
+                            <th className="py-1 font-medium" />
                           </tr>
                         </thead>
                         <tbody>
-                          {g.rows.map((r, i) => (
-                            <tr
-                              key={r._id}
-                              className={`border-t border-(--line) ${i % 2 === 0 ? "bg-white" : "bg-[#eef1f0]"}`}
-                            >
-                              <td className="py-1.5">
-                                {formatDateTr(r.date)}
-                              </td>
-                              <td className="py-1.5">{r.code}</td>
-                              <td className="py-1.5">
-                                {r.expiryDate
-                                  ? formatDateTr(r.expiryDate)
-                                  : "—"}
-                              </td>
-                              <td className="py-1.5">
-                                {formatQty(r.remainingQty, r.unit)}
-                                {r.usedQty > 0 ? (
-                                  <span className="ml-1 text-xs text-(--muted)">
-                                    (giriş {formatQty(r.originalQty)})
-                                  </span>
-                                ) : null}
-                              </td>
-                              <td className="py-1.5">
-                                {formatEur(r.unitPrice)}
-                              </td>
-                              <td className="py-1.5">{formatEur(r.vatLine)}</td>
-                              <td className="py-1.5">
-                                {formatEur(r.valueGross)}
-                              </td>
-                              <td className="py-1.5">
-                                <div className="min-w-40">
-                                  <form
-                                    className="flex items-center gap-1.5"
-                                    onSubmit={(e) =>
-                                      submitUsed(
-                                        r._id,
-                                        r.materialId,
-                                        r.unit,
-                                        r.code,
-                                        r.remainingQty,
-                                        e
-                                      )
-                                    }
-                                  >
+                          {g.rows.map((r, i) => {
+                            const isEditing = editingId === r._id;
+                            const draftQty = Number(editDraft.qty);
+                            const draftPrice = Number(editDraft.unitPrice);
+                            const editRemaining = isEditing
+                              ? Math.max(
+                                  0,
+                                  (Number.isFinite(draftQty)
+                                    ? draftQty
+                                    : r.originalQty) - r.usedQty
+                                )
+                              : r.remainingQty;
+                            const editNet = isEditing
+                              ? Number.isFinite(draftPrice)
+                                ? draftPrice
+                                : r.unitPrice
+                              : r.unitPrice;
+                            const editVatLine =
+                              editRemaining * vatAmount(editNet, r.vatRate);
+                            const editValueGross =
+                              editRemaining *
+                              grossFromNet(editNet, r.vatRate);
+
+                            return (
+                              <tr
+                                key={r._id}
+                                className={`border-t border-(--line) ${i % 2 === 0 ? "bg-white" : "bg-[#eef1f0]"}`}
+                              >
+                                <td className="px-0.5 py-1.5 align-middle">
+                                  {isEditing ? (
                                     <input
-                                      className={`${inputClass} w-20 py-1 ${usedRowError[r._id] ? "border-red-500" : ""}`}
+                                      className={`${inputClass} box-border max-w-full min-w-0 w-full px-1.5 py-1 text-xs`}
+                                      type="date"
+                                      value={editDraft.date}
+                                      onChange={(e) =>
+                                        setEditDraft((d) => ({
+                                          ...d,
+                                          date: e.target.value,
+                                        }))
+                                      }
+                                      required
+                                    />
+                                  ) : (
+                                    <span className="whitespace-nowrap">
+                                      {formatDateTr(r.date)}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-0.5 py-1.5 align-middle">
+                                  {isEditing ? (
+                                    <input
+                                      className={`${inputClass} box-border max-w-full min-w-0 w-full px-1.5 py-1 text-xs`}
+                                      value={editDraft.code}
+                                      onChange={(e) =>
+                                        setEditDraft((d) => ({
+                                          ...d,
+                                          code: e.target.value,
+                                        }))
+                                      }
+                                    />
+                                  ) : (
+                                    r.code
+                                  )}
+                                </td>
+                                <td className="px-0.5 py-1.5 align-middle">
+                                  {isEditing ? (
+                                    <input
+                                      className={`${inputClass} box-border max-w-full min-w-0 w-full px-1.5 py-1 text-xs`}
+                                      type="date"
+                                      value={editDraft.expiryDate}
+                                      onChange={(e) =>
+                                        setEditDraft((d) => ({
+                                          ...d,
+                                          expiryDate: e.target.value,
+                                        }))
+                                      }
+                                    />
+                                  ) : r.expiryDate ? (
+                                    <span className="whitespace-nowrap">
+                                      {formatDateTr(r.expiryDate)}
+                                    </span>
+                                  ) : (
+                                    "—"
+                                  )}
+                                </td>
+                                <td className="px-0.5 py-1.5 align-middle">
+                                  {isEditing ? (
+                                    <input
+                                      className={`${inputClass} box-border max-w-full min-w-0 w-full px-1.5 py-1 text-xs`}
+                                      type="number"
+                                      step="any"
+                                      min={r.usedQty}
+                                      value={editDraft.qty}
+                                      title={`Kalan: ${formatQty(editRemaining, r.unit)}${r.usedQty > 0 ? ` · Kullanılan: ${formatQty(r.usedQty, r.unit)}` : ""}`}
+                                      onChange={(e) =>
+                                        setEditDraft((d) => ({
+                                          ...d,
+                                          qty: e.target.value,
+                                        }))
+                                      }
+                                    />
+                                  ) : (
+                                    <span className="whitespace-nowrap">
+                                      {formatQty(r.remainingQty, r.unit)}
+                                      {r.usedQty > 0 ? (
+                                        <span className="ml-1 text-xs text-(--muted)">
+                                          (giriş {formatQty(r.originalQty)})
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-0.5 py-1.5 align-middle">
+                                  {isEditing ? (
+                                    <input
+                                      className={`${inputClass} box-border max-w-full min-w-0 w-full px-1.5 py-1 text-xs`}
                                       type="number"
                                       step="any"
                                       min="0"
-                                      max={r.remainingQty}
-                                      placeholder={r.unit}
-                                      disabled={r.remainingQty <= 0}
-                                      value={usedDraft[r._id] ?? ""}
+                                      value={editDraft.unitPrice}
                                       onChange={(e) =>
-                                        onUsedChange(
-                                          r._id,
-                                          e.target.value,
-                                          r.remainingQty,
-                                          r.unit
-                                        )
+                                        setEditDraft((d) => ({
+                                          ...d,
+                                          unitPrice: e.target.value,
+                                        }))
                                       }
-                                      aria-invalid={!!usedRowError[r._id]}
                                     />
-                                    <span className="text-xs text-(--muted)">
-                                      {r.unit}
+                                  ) : (
+                                    <span className="whitespace-nowrap">
+                                      {formatEur(r.unitPrice)}
                                     </span>
+                                  )}
+                                </td>
+                                <td className="px-0.5 py-1.5 align-middle text-(--muted)">
+                                  <span className="whitespace-nowrap">
+                                    {formatEur(
+                                      isEditing ? editVatLine : r.vatLine
+                                    )}
+                                  </span>
+                                </td>
+                                <td className="px-0.5 py-1.5 align-middle text-(--muted)">
+                                  <span className="whitespace-nowrap">
+                                    {formatEur(
+                                      isEditing ? editValueGross : r.valueGross
+                                    )}
+                                  </span>
+                                </td>
+                                <td className="px-0.5 py-1.5 align-middle">
+                                  {isEditing ? (
+                                    <span className="text-(--muted)">—</span>
+                                  ) : (
+                                    <div>
+                                      <form
+                                        className="flex min-w-0 items-center gap-1"
+                                        onSubmit={(e) =>
+                                          submitUsed(
+                                            r._id,
+                                            r.materialId,
+                                            r.unit,
+                                            r.code,
+                                            r.remainingQty,
+                                            e
+                                          )
+                                        }
+                                      >
+                                        <input
+                                          className={`${inputClass} box-border max-w-full min-w-0 flex-1 px-1.5 py-1 text-xs ${usedRowError[r._id] ? "border-red-500" : ""}`}
+                                          type="number"
+                                          step="any"
+                                          min="0"
+                                          max={r.remainingQty}
+                                          placeholder={r.unit}
+                                          disabled={r.remainingQty <= 0}
+                                          value={usedDraft[r._id] ?? ""}
+                                          onChange={(e) =>
+                                            onUsedChange(
+                                              r._id,
+                                              e.target.value,
+                                              r.remainingQty,
+                                              r.unit
+                                            )
+                                          }
+                                          aria-invalid={!!usedRowError[r._id]}
+                                        />
+                                        <button
+                                          className={`${btnPrimary} shrink-0 px-2 py-1`}
+                                          type="submit"
+                                          disabled={
+                                            usedBusy === r._id ||
+                                            r.remainingQty <= 0 ||
+                                            !!usedRowError[r._id]
+                                          }
+                                        >
+                                          Gir
+                                        </button>
+                                      </form>
+                                      {usedRowError[r._id] ? (
+                                        <p className="mt-1 text-xs text-red-700">
+                                          {usedRowError[r._id]}
+                                        </p>
+                                      ) : null}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-1.5 pl-2 align-middle">
+                                  {isEditing ? (
+                                    <div className="flex items-center gap-0.5">
+                                      <button
+                                        type="button"
+                                        title="Kaydet"
+                                        aria-label="Kaydet"
+                                        className="rounded p-1.5 text-(--accent) hover:bg-(--accent-soft)"
+                                        disabled={editBusy}
+                                        onClick={() =>
+                                          saveEdit(r._id, r.usedQty)
+                                        }
+                                      >
+                                        <svg
+                                          xmlns="http://www.w3.org/2000/svg"
+                                          viewBox="0 0 20 20"
+                                          fill="currentColor"
+                                          className="h-4 w-4"
+                                          aria-hidden
+                                        >
+                                          <path
+                                            fillRule="evenodd"
+                                            d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z"
+                                            clipRule="evenodd"
+                                          />
+                                        </svg>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        title="İptal"
+                                        aria-label="İptal"
+                                        className="rounded p-1.5 text-(--muted) hover:bg-(--bg)"
+                                        disabled={editBusy}
+                                        onClick={cancelEdit}
+                                      >
+                                        <svg
+                                          xmlns="http://www.w3.org/2000/svg"
+                                          viewBox="0 0 20 20"
+                                          fill="currentColor"
+                                          className="h-4 w-4"
+                                          aria-hidden
+                                        >
+                                          <path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" />
+                                        </svg>
+                                      </button>
+                                    </div>
+                                  ) : (
                                     <button
-                                      className={btnPrimary}
-                                      type="submit"
-                                      disabled={
-                                        usedBusy === r._id ||
-                                        r.remainingQty <= 0 ||
-                                        !!usedRowError[r._id]
-                                      }
+                                      type="button"
+                                      title="Düzenle"
+                                      aria-label="Düzenle"
+                                      className="rounded p-1.5 text-(--muted) hover:bg-(--accent-soft) hover:text-(--accent)"
+                                      onClick={() => startEdit(r)}
                                     >
-                                      Gir
+                                      <svg
+                                        xmlns="http://www.w3.org/2000/svg"
+                                        viewBox="0 0 20 20"
+                                        fill="currentColor"
+                                        className="h-4 w-4"
+                                        aria-hidden
+                                      >
+                                        <path d="M2.695 14.763l-1.262 3.154a.5.5 0 00.65.65l3.155-1.262a4 4 0 001.343-.885L17.5 5.5a2.121 2.121 0 00-3-3L3.58 13.42a4 4 0 00-.885 1.343z" />
+                                      </svg>
                                     </button>
-                                  </form>
-                                  {usedRowError[r._id] ? (
-                                    <p className="mt-1 text-xs text-red-700">
-                                      {usedRowError[r._id]}
-                                    </p>
-                                  ) : null}
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                         <tfoot>
                           <tr className="border-t border-(--line) font-medium">
@@ -716,7 +1000,7 @@ export default function StokPage() {
                             <td className="py-1.5">
                               {formatEur(g.entryValue)}
                             </td>
-                            <td />
+                            <td colSpan={2} />
                           </tr>
                         </tfoot>
                       </table>

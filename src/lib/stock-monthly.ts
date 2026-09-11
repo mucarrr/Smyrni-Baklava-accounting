@@ -53,14 +53,18 @@ type MonthStat = {
   usedValue: number;
 };
 
-function buildMonths(movements: LeanMov[]): MonthStat[] {
-  if (!movements.length) return [];
+/** Tek kodun hareketlerinden aylık özet */
+function buildMonths(movements: LeanMov[]): Map<string, MonthStat> {
+  const map = new Map<string, MonthStat>();
+  if (!movements.length) return map;
 
-  const first = new Date(movements[0].date);
+  const sorted = [...movements].sort(
+    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+  );
+  const first = new Date(sorted[0].date);
   const now = new Date();
   let cursor = firstOfMonth(first.getFullYear(), first.getMonth());
   const end = firstOfMonth(now.getFullYear(), now.getMonth());
-  const months: MonthStat[] = [];
 
   while (cursor <= end) {
     const next = addMonths(cursor, 1);
@@ -68,21 +72,24 @@ function buildMonths(movements: LeanMov[]): MonthStat[] {
     let used = 0;
     let usedValue = 0;
 
-    for (const mov of movements) {
+    for (const mov of sorted) {
       const t = new Date(mov.date).getTime();
       if (t < cursor.getTime()) {
         openingStock += mov.qty;
       } else if (t < next.getTime()) {
         if (mov.type === "consume") {
           const q = Math.abs(mov.qty);
+          const rate = mov.vatRate ?? 0;
+          const net = mov.unitPrice ?? 0;
           used += q;
-          usedValue += q * (mov.unitPrice ?? 0);
+          usedValue += q * grossFromNet(net, rate);
         }
       }
     }
 
-    months.push({
-      month: monthKey(cursor),
+    const mk = monthKey(cursor);
+    map.set(mk, {
+      month: mk,
       label: cursor.toLocaleDateString("tr-TR", {
         month: "long",
         year: "numeric",
@@ -95,11 +102,10 @@ function buildMonths(movements: LeanMov[]): MonthStat[] {
     cursor = next;
   }
 
-  months.reverse();
-  return months;
+  return map;
 }
 
-/** Ürün adı bazlı ayrıntı: aylık özet + tüm giriş satırları (bitenler dahil) */
+/** Ürün ayrıntı — aylık kullanım kod bazında (toplam değil) */
 export async function productDetailByNameKey(nameKey: string) {
   const materials = await findMaterialsByNameKey(nameKey);
   if (!materials.length) return null;
@@ -121,8 +127,29 @@ export async function productDetailByNameKey(nameKey: string) {
     materials.reduce((s, m) => s + (m.qtyOnHand ?? 0), 0)
   );
 
-  const months = buildMonths(movements);
-  const monthMap = new Map(months.map((m) => [m.month, m]));
+  const resolveCode = (mov: LeanMov) => {
+    const mat = materialById.get(String(mov.materialId));
+    return materialCodeKey(mov.code || mat?.code);
+  };
+
+  /** kod → hareketler */
+  const byCode = new Map<string, LeanMov[]>();
+  for (const mov of movements) {
+    const mat = materialById.get(String(mov.materialId));
+    if (mov.vatRate == null && mat?.vatRate != null) {
+      mov.vatRate = mat.vatRate;
+    }
+    const ck = resolveCode(mov);
+    const list = byCode.get(ck) ?? [];
+    list.push(mov);
+    byCode.set(ck, list);
+  }
+
+  /** kod → (ay → istatistik) */
+  const monthsByCode = new Map<string, Map<string, MonthStat>>();
+  for (const [ck, list] of byCode) {
+    monthsByCode.set(ck, buildMonths(list));
+  }
 
   const usedByOpening = new Map<string, number>();
   for (const mov of movements) {
@@ -137,17 +164,18 @@ export async function productDetailByNameKey(nameKey: string) {
       const mat = materialById.get(String(mov.materialId));
       const usedQty = usedByOpening.get(String(mov._id)) ?? 0;
       const remainingQty = Math.max(0, roundMoney(mov.qty - usedQty));
-      const code = (mov.code || mat?.code || "").trim() || "—";
+      const codeRaw = (mov.code || mat?.code || "").trim() || "—";
+      const ck = materialCodeKey(codeRaw);
       const vat = mov.vatRate ?? mat?.vatRate ?? 0;
       const net = mov.unitPrice ?? 0;
       const vatLine = roundMoney(remainingQty * vatAmount(net, vat));
       const valueGross = roundMoney(remainingQty * grossFromNet(net, vat));
       const mk = monthKey(new Date(mov.date));
-      const monthStat = monthMap.get(mk);
+      const monthStat = monthsByCode.get(ck)?.get(mk);
       return {
         _id: String(mov._id),
         date: mov.date,
-        code,
+        code: codeRaw,
         expiryDate: mov.expiryDate ?? null,
         unit,
         unitPrice: net,
@@ -171,7 +199,6 @@ export async function productDetailByNameKey(nameKey: string) {
     nameKey: materialNameKey(displayName),
     unit,
     qtyOnHand,
-    months,
     openings,
   };
 }
