@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
-import { Material, MATERIAL_CATEGORIES, MATERIAL_UNITS } from "@/lib/models/Material";
+import {
+  Material,
+  MATERIAL_CATEGORIES,
+  MATERIAL_UNITS,
+  normalizeMaterialCategory,
+} from "@/lib/models/Material";
 
 const createSchema = z.object({
   name: z.string().min(1),
@@ -18,8 +23,17 @@ export async function GET() {
   if (error) return error;
 
   await connectDb();
-  const items = await Material.find({ active: true }).sort({ name: 1 }).lean();
-  return NextResponse.json(items);
+  const items = await Material.find({ active: true }).sort({ name: 1 });
+  const out = [];
+  for (const m of items) {
+    const normalized = normalizeMaterialCategory(m.category);
+    if (m.category !== normalized) {
+      m.category = normalized;
+      await m.save();
+    }
+    out.push(m.toObject());
+  }
+  return NextResponse.json(out);
 }
 
 export async function POST(req: Request) {
@@ -27,12 +41,20 @@ export async function POST(req: Request) {
   if (error) return error;
 
   const body = await req.json();
-  const parsed = createSchema.safeParse(body);
+  const parsed = createSchema.safeParse({
+    ...body,
+    category: body.category
+      ? normalizeMaterialCategory(body.category)
+      : undefined,
+  });
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
   await connectDb();
-  const item = await Material.create(parsed.data);
+  const item = await Material.create({
+    ...parsed.data,
+    category: normalizeMaterialCategory(parsed.data.category ?? "BAKLAVA"),
+  });
   return NextResponse.json(item, { status: 201 });
 }

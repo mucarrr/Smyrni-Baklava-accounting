@@ -1,0 +1,76 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { connectDb } from "@/lib/mongodb";
+import { requireSession } from "@/lib/api";
+import { Party, PARTY_TYPES } from "@/lib/models/Party";
+
+const updateSchema = z.object({
+  name: z.string().min(1).optional(),
+  type: z.enum(PARTY_TYPES).optional(),
+  code: z.string().optional(),
+  customerCode: z.string().optional(),
+  notes: z.string().optional(),
+  salaryAmount: z.number().min(0).optional(),
+  active: z.boolean().optional(),
+});
+
+export async function PATCH(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { error } = await requireSession();
+  if (error) return error;
+
+  const { id } = await params;
+  const parsed = updateSchema.safeParse(await req.json());
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+  }
+
+  await connectDb();
+  const existing = await Party.findById(id);
+  if (!existing) {
+    return NextResponse.json({ error: "Cari bulunamadı" }, { status: 404 });
+  }
+
+  const data = parsed.data;
+  if (data.name !== undefined) existing.name = data.name;
+  if (data.type !== undefined) existing.type = data.type;
+  if (data.code !== undefined) existing.code = data.code;
+  if (data.customerCode !== undefined) existing.customerCode = data.customerCode;
+  if (data.notes !== undefined) existing.notes = data.notes;
+  if (data.active !== undefined) existing.active = data.active;
+
+  const nextType = data.type ?? existing.type;
+  if (nextType === "staff") {
+    if (data.salaryAmount !== undefined) {
+      existing.salaryAmount = data.salaryAmount;
+    }
+  } else {
+    existing.salaryAmount = 0;
+  }
+
+  await existing.save();
+  return NextResponse.json(existing);
+}
+
+/** Soft delete — alım/ödeme referansları bozulmasın */
+export async function DELETE(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { error } = await requireSession();
+  if (error) return error;
+
+  const { id } = await params;
+  await connectDb();
+  const item = await Party.findByIdAndUpdate(
+    id,
+    { active: false },
+    { new: true }
+  ).lean();
+  if (!item) {
+    return NextResponse.json({ error: "Cari bulunamadı" }, { status: 404 });
+  }
+  return NextResponse.json({ ok: true });
+}

@@ -36,7 +36,7 @@ export async function applyStockMovement(input: MovementInput) {
 
   if (input.type === "consume" && input.sourceMovementId) {
     const source = await StockMovement.findById(input.sourceMovementId);
-    if (!source || source.type !== "opening") {
+    if (!source || (source.type !== "opening" && source.type !== "purchase")) {
       throw new Error("Kaynak stok satırı bulunamadı");
     }
     if (String(source.materialId) !== String(material._id)) {
@@ -87,7 +87,7 @@ export async function applyStockMovement(input: MovementInput) {
   });
 }
 
-/** Açılış satırı düzenle — sadece manuel alanlar */
+/** Açılış / alım satırı düzenle — sadece manuel alanlar */
 export async function updateOpeningMovement(
   id: string,
   patch: {
@@ -99,8 +99,8 @@ export async function updateOpeningMovement(
   }
 ) {
   const mov = await StockMovement.findById(id);
-  if (!mov || mov.type !== "opening") {
-    throw new Error("Açılış satırı bulunamadı");
+  if (!mov || (mov.type !== "opening" && mov.type !== "purchase")) {
+    throw new Error("Stok giriş satırı bulunamadı");
   }
 
   const qty = Math.abs(patch.qty);

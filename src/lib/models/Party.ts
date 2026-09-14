@@ -4,6 +4,7 @@ export const PARTY_TYPES = [
   "supplier",
   "store",
   "wholesale",
+  "wholesale_teo",
   "staff",
 ] as const;
 
@@ -11,9 +12,13 @@ const PartySchema = new Schema(
   {
     name: { type: String, required: true, trim: true },
     type: { type: String, enum: PARTY_TYPES, required: true },
-    /** Şube kısa kodu vb. */
+    /** AFM (vergi no) */
     code: { type: String, default: "" },
+    /** Müşteri / cari kodu */
+    customerCode: { type: String, default: "" },
     notes: { type: String, default: "" },
+    /** Personel aylık maaş (EUR, net/brüt kullanıcıya bırakıldı) */
+    salaryAmount: { type: Number, default: 0, min: 0 },
     active: { type: Boolean, default: true },
   },
   { timestamps: true }
@@ -21,5 +26,9 @@ const PartySchema = new Schema(
 
 PartySchema.index({ type: 1, active: 1 });
 PartySchema.index({ name: 1 });
+
+if (process.env.NODE_ENV === "development" && models.Party) {
+  delete models.Party;
+}
 
 export const Party = models.Party || model("Party", PartySchema);

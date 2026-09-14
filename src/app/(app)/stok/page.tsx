@@ -8,6 +8,7 @@ import {
   Field,
   inputClass,
   btnPrimary,
+  btnGhost,
 } from "@/components/ui/primitives";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import {
@@ -16,8 +17,19 @@ import {
   formatDateTr,
   dateInputToIso,
   toDateInputValue,
+  currentMonthInput,
+  monthInputToIso,
 } from "@/lib/utils";
 import { grossFromNet, vatAmount } from "@/lib/vat";
+
+const MATERIAL_CATEGORY_OPTIONS = [
+  "BAKLAVA",
+  "LOKUM",
+  "SÜTLÜ TATLILAR",
+  "DONDURMA",
+  "ÇIKOLATA",
+  "TİCARİ MALLAR",
+] as const;
 
 type Material = {
   _id: string;
@@ -42,11 +54,46 @@ type StockMovement = {
   code?: string;
   expiryDate?: string;
   sourceMovementId?: string;
+  partyId?: string | { _id: string; name?: string };
+  purchaseId?:
+    | string
+    | {
+        _id: string;
+        invoiceNo?: string;
+        totalGross?: number;
+        paidAmount?: number;
+      };
 };
 
 function materialIdOf(m: StockMovement): string {
   if (typeof m.materialId === "string") return m.materialId;
   return String(m.materialId._id);
+}
+
+function partyNameOf(m: StockMovement): string {
+  if (!m.partyId) return "";
+  if (typeof m.partyId === "string") return "";
+  return m.partyId.name?.trim() || "";
+}
+
+function invoiceOf(m: StockMovement): string {
+  if (!m.purchaseId || typeof m.purchaseId === "string") return "";
+  return m.purchaseId.invoiceNo?.trim() || "";
+}
+
+function purchaseTotalsOf(m: StockMovement): {
+  totalGross: number;
+  paidAmount: number;
+  remaining: number;
+} | null {
+  if (!m.purchaseId || typeof m.purchaseId === "string") return null;
+  const totalGross = m.purchaseId.totalGross ?? 0;
+  const paidAmount = m.purchaseId.paidAmount ?? 0;
+  return {
+    totalGross,
+    paidAmount,
+    remaining: totalGross - paidAmount,
+  };
 }
 
 export default function StokPage() {
@@ -69,6 +116,7 @@ export default function StokPage() {
   const [msg, setMsg] = useState("");
   const [msgError, setMsgError] = useState(false);
   const [usedDraft, setUsedDraft] = useState<Record<string, string>>({});
+  const [usedMonth, setUsedMonth] = useState<Record<string, string>>({});
   const [usedRowError, setUsedRowError] = useState<Record<string, string>>({});
   const [usedBusy, setUsedBusy] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -84,7 +132,7 @@ export default function StokPage() {
   async function load() {
     const [matRes, openRes, useRes] = await Promise.all([
       fetch("/api/materials"),
-      fetch("/api/stock-movements?type=opening&limit=500"),
+      fetch("/api/stock-movements?type=opening,purchase&limit=500"),
       fetch("/api/stock-movements?type=consume&limit=500"),
     ]);
     if (matRes.ok) setItems(await matRes.json());
@@ -171,6 +219,9 @@ export default function StokPage() {
                 vatRate: vat,
                 vatLine,
                 valueGross,
+                supplierName: partyNameOf(mov),
+                invoiceNo: invoiceOf(mov),
+                purchaseMoney: purchaseTotalsOf(mov),
               };
             })
           )
@@ -338,6 +389,16 @@ export default function StokPage() {
   ) {
     e.preventDefault();
     const qty = Number(usedDraft[rowId] ?? "");
+    const month = usedMonth[rowId] || currentMonthInput();
+    if (!month) {
+      setUsedRowError((prev) => ({
+        ...prev,
+        [rowId]: "Kullanım ayı seç",
+      }));
+      setMsgError(true);
+      setMsg("Kullanım ayı seç");
+      return;
+    }
     if (!(qty > 0)) {
       setUsedRowError((prev) => ({
         ...prev,
@@ -363,10 +424,10 @@ export default function StokPage() {
         materialId,
         type: "consume",
         qty,
-        date: new Date().toISOString(),
+        date: monthInputToIso(month),
         code: code === "—" ? "" : code,
         sourceMovementId: rowId,
-        note: "Manuel kullanım",
+        note: `Manuel kullanım (${month})`,
       }),
     });
     const data = await res.json();
@@ -379,9 +440,10 @@ export default function StokPage() {
       return;
     }
     setUsedDraft((prev) => ({ ...prev, [rowId]: "" }));
+    setUsedMonth((prev) => ({ ...prev, [rowId]: currentMonthInput() }));
     setUsedRowError((prev) => ({ ...prev, [rowId]: "" }));
     setMsgError(false);
-    setMsg(`${qty} ${unit} kullanıldı`);
+    setMsg(`${qty} ${unit} kullanıldı (${month})`);
     load();
   }
 
@@ -494,6 +556,14 @@ export default function StokPage() {
       <PageHeader
         title="Stok"
         description="Açılış manuel; alım/çıkış hareketleri. Maliyet = son alım."
+        actions={
+          <Link
+            href={`/stok/rapor?month=${encodeURIComponent(currentMonthInput())}`}
+            className={btnGhost}
+          >
+            Aylık çıktı
+          </Link>
+        }
       />
       {msg ? (
         <p
@@ -550,13 +620,11 @@ export default function StokPage() {
                   required
                 >
                   <option value="">Seç</option>
-                  {["baklava", "lokum", "ambalaj", "ticari", "diger"].map(
-                    (c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    )
-                  )}
+                  {MATERIAL_CATEGORY_OPTIONS.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
                 </select>
               </Field>
               <Field label="KDV">
@@ -694,26 +762,30 @@ export default function StokPage() {
                     {g.rows.length ? (
                       <table className="w-full table-fixed text-left text-sm">
                         <colgroup>
-                          <col style={{ width: "13%" }} />
-                          <col style={{ width: "7%" }} />
-                          <col style={{ width: "13%" }} />
-                          <col style={{ width: "10%" }} />
-                          <col style={{ width: "10%" }} />
-                          <col style={{ width: "10%" }} />
                           <col style={{ width: "11%" }} />
-                          <col style={{ width: "20%" }} />
+                          <col style={{ width: "7%" }} />
+                          <col style={{ width: "7%" }} />
+                          <col style={{ width: "16%" }} />
+                          <col style={{ width: "9%" }} />
+                          <col style={{ width: "9%" }} />
+                          <col style={{ width: "8%" }} />
+                          <col style={{ width: "9%" }} />
+                          <col style={{ width: "18%" }} />
                           <col style={{ width: "6%" }} />
                         </colgroup>
                         <thead className="text-xs text-(--muted)">
                           <tr>
                             <th className="py-1 font-medium">Tarih</th>
+                            <th className="py-1 font-medium">Tür</th>
                             <th className="py-1 font-medium">Kod</th>
-                            <th className="py-1 font-medium">SKT</th>
+                            <th className="py-1 font-medium">
+                              Tedarikçi / Fatura
+                            </th>
                             <th className="py-1 font-medium">Miktar</th>
                             <th className="py-1 font-medium">Birim fiyat</th>
                             <th className="py-1 font-medium">KDV</th>
                             <th className="py-1 font-medium">Değer</th>
-                            <th className="py-1 font-medium">Kullanılan</th>
+                            <th className="py-1 font-medium">Kullanılan (ay)</th>
                             <th className="py-1 font-medium" />
                           </tr>
                         </thead>
@@ -766,6 +838,9 @@ export default function StokPage() {
                                     </span>
                                   )}
                                 </td>
+                                <td className="px-0.5 py-1.5 align-middle text-xs">
+                                  {r.type === "purchase" ? "Alım" : "Açılış"}
+                                </td>
                                 <td className="px-0.5 py-1.5 align-middle">
                                   {isEditing ? (
                                     <input
@@ -782,8 +857,40 @@ export default function StokPage() {
                                     r.code
                                   )}
                                 </td>
-                                <td className="px-0.5 py-1.5 align-middle">
-                                  {isEditing ? (
+                                <td className="px-0.5 py-1.5 align-middle text-xs">
+                                  {r.type === "purchase" ? (
+                                    <div className="min-w-0">
+                                      <div className="truncate font-medium">
+                                        {r.supplierName || "—"}
+                                      </div>
+                                      <div className="truncate text-(--muted)">
+                                        {r.invoiceNo
+                                          ? `Fatura ${r.invoiceNo}`
+                                          : "Fatura —"}
+                                      </div>
+                                      {r.expiryDate ? (
+                                        <div className="truncate text-(--muted)">
+                                          SKT {formatDateTr(r.expiryDate)}
+                                        </div>
+                                      ) : null}
+                                      {r.purchaseMoney ? (
+                                        <div className="mt-0.5 space-y-0.5 text-[10px] leading-tight text-(--muted)">
+                                          <div>
+                                            Borç{" "}
+                                            {formatEur(r.purchaseMoney.totalGross)}
+                                          </div>
+                                          <div>
+                                            Ödenen{" "}
+                                            {formatEur(r.purchaseMoney.paidAmount)}
+                                          </div>
+                                          <div>
+                                            Kalan{" "}
+                                            {formatEur(r.purchaseMoney.remaining)}
+                                          </div>
+                                        </div>
+                                      ) : null}
+                                    </div>
+                                  ) : isEditing ? (
                                     <input
                                       className={`${inputClass} box-border max-w-full min-w-0 w-full px-1.5 py-1 text-xs`}
                                       type="date"
@@ -794,13 +901,14 @@ export default function StokPage() {
                                           expiryDate: e.target.value,
                                         }))
                                       }
+                                      title="SKT"
                                     />
                                   ) : r.expiryDate ? (
-                                    <span className="whitespace-nowrap">
-                                      {formatDateTr(r.expiryDate)}
+                                    <span className="whitespace-nowrap text-(--muted)">
+                                      SKT {formatDateTr(r.expiryDate)}
                                     </span>
                                   ) : (
-                                    "—"
+                                    <span className="text-(--muted)">—</span>
                                   )}
                                 </td>
                                 <td className="px-0.5 py-1.5 align-middle">
@@ -871,7 +979,7 @@ export default function StokPage() {
                                   ) : (
                                     <div>
                                       <form
-                                        className="flex min-w-0 items-center gap-1"
+                                        className="flex min-w-0 flex-col gap-1"
                                         onSubmit={(e) =>
                                           submitUsed(
                                             r._id,
@@ -884,35 +992,55 @@ export default function StokPage() {
                                         }
                                       >
                                         <input
-                                          className={`${inputClass} box-border max-w-full min-w-0 flex-1 px-1.5 py-1 text-xs ${usedRowError[r._id] ? "border-red-500" : ""}`}
-                                          type="number"
-                                          step="any"
-                                          min="0"
-                                          max={r.remainingQty}
-                                          placeholder={r.unit}
+                                          className={`${inputClass} box-border max-w-full min-w-0 w-full px-1.5 py-1 text-xs`}
+                                          type="month"
+                                          title="Kullanım ayı"
+                                          aria-label="Kullanım ayı"
                                           disabled={r.remainingQty <= 0}
-                                          value={usedDraft[r._id] ?? ""}
+                                          value={
+                                            usedMonth[r._id] ??
+                                            currentMonthInput()
+                                          }
                                           onChange={(e) =>
-                                            onUsedChange(
-                                              r._id,
-                                              e.target.value,
-                                              r.remainingQty,
-                                              r.unit
-                                            )
+                                            setUsedMonth((prev) => ({
+                                              ...prev,
+                                              [r._id]: e.target.value,
+                                            }))
                                           }
-                                          aria-invalid={!!usedRowError[r._id]}
+                                          required
                                         />
-                                        <button
-                                          className={`${btnPrimary} shrink-0 px-2 py-1`}
-                                          type="submit"
-                                          disabled={
-                                            usedBusy === r._id ||
-                                            r.remainingQty <= 0 ||
-                                            !!usedRowError[r._id]
-                                          }
-                                        >
-                                          Gir
-                                        </button>
+                                        <div className="flex min-w-0 items-center gap-1">
+                                          <input
+                                            className={`${inputClass} box-border max-w-full min-w-0 flex-1 px-1.5 py-1 text-xs ${usedRowError[r._id] ? "border-red-500" : ""}`}
+                                            type="number"
+                                            step="any"
+                                            min="0"
+                                            max={r.remainingQty}
+                                            placeholder={r.unit}
+                                            disabled={r.remainingQty <= 0}
+                                            value={usedDraft[r._id] ?? ""}
+                                            onChange={(e) =>
+                                              onUsedChange(
+                                                r._id,
+                                                e.target.value,
+                                                r.remainingQty,
+                                                r.unit
+                                              )
+                                            }
+                                            aria-invalid={!!usedRowError[r._id]}
+                                          />
+                                          <button
+                                            className={`${btnPrimary} shrink-0 px-2 py-1`}
+                                            type="submit"
+                                            disabled={
+                                              usedBusy === r._id ||
+                                              r.remainingQty <= 0 ||
+                                              !!usedRowError[r._id]
+                                            }
+                                          >
+                                            Gir
+                                          </button>
+                                        </div>
                                       </form>
                                       {usedRowError[r._id] ? (
                                         <p className="mt-1 text-xs text-red-700">

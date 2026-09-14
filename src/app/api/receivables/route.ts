@@ -1,0 +1,184 @@
+import { NextResponse } from "next/server";
+import { connectDb } from "@/lib/mongodb";
+import { requireSession } from "@/lib/api";
+import { Sale } from "@/lib/models/Sale";
+import { Payment } from "@/lib/models/Payment";
+import { roundMoney } from "@/lib/vat";
+
+const TYPE_LABEL: Record<string, string> = {
+  store: "Şube",
+  wholesale: "Toptan",
+  wholesale_teo: "Toptan TEO",
+};
+
+/** Açık müşteri alacakları (satış − tahsilat) */
+export async function GET() {
+  const { error } = await requireSession();
+  if (error) return error;
+
+  await connectDb();
+
+  const sales = await Sale.find()
+    .sort({ date: -1 })
+    .limit(400)
+    .populate("partyId", "name type")
+    .populate("lines.productId", "name")
+    .lean();
+
+  const ids = sales.map((s) => s._id);
+  const payments = await Payment.find({
+    saleId: { $in: ids },
+    direction: "receive",
+  })
+    .sort({ date: -1, createdAt: -1 })
+    .lean();
+
+  const lastBySale = new Map<string, (typeof payments)[number]>();
+  for (const p of payments) {
+    const key = String(p.saleId);
+    if (!lastBySale.has(key)) lastBySale.set(key, p);
+  }
+
+  const openSales = sales
+    .map((s) => {
+      const total = roundMoney(s.totalRevenue ?? 0);
+      const paid = roundMoney(s.paidAmount ?? 0);
+      const remaining = roundMoney(total - paid);
+      const party =
+        s.partyId && typeof s.partyId === "object" && "name" in s.partyId
+          ? (s.partyId as {
+              _id?: unknown;
+              name?: string;
+              type?: string;
+            })
+          : null;
+      const partyType = party?.type ?? "";
+      const linesLabel = s.isOpening
+        ? "Açılış alacağı"
+        : (s.lines ?? [])
+            .map((l) => {
+              const name =
+                l.productId &&
+                typeof l.productId === "object" &&
+                "name" in l.productId
+                  ? String((l.productId as { name?: string }).name ?? "?")
+                  : "?";
+              return `${name} × ${l.qty}`;
+            })
+            .join(" · ") || "—";
+
+      const last = lastBySale.get(String(s._id));
+      return {
+        id: String(s._id),
+        date: s.date,
+        partyId: party?._id ? String(party._id) : "",
+        partyName: party?.name ?? "—",
+        partyType,
+        partyTypeLabel: TYPE_LABEL[partyType] ?? (partyType || "Müşteri"),
+        detail: linesLabel,
+        isOpening: Boolean(s.isOpening),
+        note: (s.note || "").trim(),
+        lastPayment: last
+          ? {
+              date: last.date,
+              amount: last.amount,
+              method: last.method,
+            }
+          : null,
+        total,
+        paid,
+        remaining,
+      };
+    })
+    .filter((x) => x.remaining > 0.0001);
+
+  const byParty = new Map<
+    string,
+    {
+      partyName: string;
+      partyType: string;
+      partyTypeLabel: string;
+      total: number;
+      paid: number;
+      remaining: number;
+    }
+  >();
+
+  for (const row of openSales) {
+    const key = row.partyId || row.partyName;
+    const cur = byParty.get(key) ?? {
+      partyName: row.partyName,
+      partyType: row.partyType,
+      partyTypeLabel: row.partyTypeLabel,
+      total: 0,
+      paid: 0,
+      remaining: 0,
+    };
+    cur.total = roundMoney(cur.total + row.total);
+    cur.paid = roundMoney(cur.paid + row.paid);
+    cur.remaining = roundMoney(cur.remaining + row.remaining);
+    byParty.set(key, cur);
+  }
+
+  const customerBalances = Array.from(byParty.values()).sort((a, b) =>
+    a.partyName.localeCompare(b.partyName, "tr")
+  );
+
+  const storeOpen = roundMoney(
+    openSales
+      .filter((s) => s.partyType === "store")
+      .reduce((sum, s) => sum + s.remaining, 0)
+  );
+  const wholesaleOpen = roundMoney(
+    openSales
+      .filter((s) => s.partyType === "wholesale")
+      .reduce((sum, s) => sum + s.remaining, 0)
+  );
+  const wholesaleTeoOpen = roundMoney(
+    openSales
+      .filter((s) => s.partyType === "wholesale_teo")
+      .reduce((sum, s) => sum + s.remaining, 0)
+  );
+  const otherOpen = roundMoney(
+    openSales
+      .filter(
+        (s) =>
+          s.partyType !== "store" &&
+          s.partyType !== "wholesale" &&
+          s.partyType !== "wholesale_teo"
+      )
+      .reduce((sum, s) => sum + s.remaining, 0)
+  );
+  const combined = roundMoney(
+    storeOpen + wholesaleOpen + wholesaleTeoOpen + otherOpen
+  );
+
+  const allItems = openSales.map((r) => ({
+    id: r.id,
+    date: r.date,
+    kindLabel: r.partyTypeLabel,
+    name: r.partyName,
+    detail: r.detail,
+    amount: r.remaining,
+    note: r.isOpening
+      ? `Açılış · brüt ${formatPlain(r.total)} · tahsil ${formatPlain(r.paid)}`
+      : `Brüt ${formatPlain(r.total)} · tahsil ${formatPlain(r.paid)}`,
+  }));
+
+  return NextResponse.json({
+    totals: {
+      storeOpen,
+      wholesaleOpen,
+      wholesaleTeoOpen,
+      otherOpen,
+      combined,
+    },
+    openSales,
+    customerBalances,
+    allItems,
+  });
+}
+
+function formatPlain(n: number) {
+  return `${n.toFixed(2)} EUR`;
+}

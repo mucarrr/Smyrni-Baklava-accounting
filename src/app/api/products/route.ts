@@ -7,6 +7,7 @@ import {
   Recipe,
   PRODUCT_CATEGORIES,
   PRODUCT_UNITS,
+  normalizeProductCategory,
 } from "@/lib/models/Product";
 
 const productSchema = z.object({
@@ -14,6 +15,7 @@ const productSchema = z.object({
   category: z.enum(PRODUCT_CATEGORIES).optional(),
   unit: z.enum(PRODUCT_UNITS).optional(),
   defaultSalePrice: z.number().min(0).optional(),
+  vatRate: z.union([z.literal(0), z.literal(0.13), z.literal(0.24)]).optional(),
 });
 
 const recipeSchema = z.object({
@@ -36,7 +38,13 @@ export async function GET() {
   await connectDb();
   const products = await Product.find({ active: true }).sort({ name: 1 }).lean();
   const recipes = await Recipe.find().lean();
-  return NextResponse.json({ products, recipes });
+  return NextResponse.json({
+    products: products.map((p) => ({
+      ...p,
+      category: normalizeProductCategory(p.category),
+    })),
+    recipes,
+  });
 }
 
 export async function POST(req: Request) {
@@ -63,6 +71,11 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
-  const product = await Product.create(parsed.data);
+  const product = await Product.create({
+    ...parsed.data,
+    category: normalizeProductCategory(
+      parsed.data.category ?? "BAKLAVA"
+    ),
+  });
   return NextResponse.json(product, { status: 201 });
 }

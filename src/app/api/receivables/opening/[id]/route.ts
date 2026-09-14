@@ -1,0 +1,207 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { Types } from "mongoose";
+import { connectDb } from "@/lib/mongodb";
+import { requireSession } from "@/lib/api";
+import { Sale } from "@/lib/models/Sale";
+import { Party } from "@/lib/models/Party";
+import { Payment } from "@/lib/models/Payment";
+import { roundMoney } from "@/lib/vat";
+
+const schema = z.object({
+  partyId: z.string().min(1).optional(),
+  date: z.string().min(1).optional(),
+  amount: z.number().positive().optional(),
+  note: z.string().optional(),
+  /** Peşin tahsilat tutarı (0 = tahsilatı kaldır) */
+  paidAmount: z.number().min(0).optional(),
+  paymentMethod: z.enum(["cash", "bank"]).optional(),
+  paymentDate: z.string().min(1).optional(),
+});
+
+function toUtcNoon(dateStr: string) {
+  return new Date(
+    dateStr.includes("T") ? dateStr : `${dateStr}T12:00:00.000Z`
+  );
+}
+
+/** Açılış alacağı düzenle (tutar + peşin tahsilat yöntemi dahil) */
+export async function PATCH(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { error } = await requireSession();
+  if (error) return error;
+
+  const { id } = await params;
+  if (!Types.ObjectId.isValid(id)) {
+    return NextResponse.json({ error: "Geçersiz id" }, { status: 400 });
+  }
+
+  const parsed = schema.safeParse(await req.json());
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+  }
+
+  try {
+    await connectDb();
+    const sale = await Sale.findById(id);
+    if (!sale || !sale.isOpening) {
+      return NextResponse.json(
+        { error: "Açılış alacağı bulunamadı" },
+        { status: 404 }
+      );
+    }
+
+    const data = parsed.data;
+
+    if (data.partyId) {
+      const party = await Party.findById(data.partyId).lean();
+      if (!party || party.active === false) {
+        return NextResponse.json({ error: "Cari bulunamadı" }, { status: 404 });
+      }
+      const okType =
+        party.type === "store" ||
+        party.type === "wholesale" ||
+        party.type === "wholesale_teo";
+      if (!okType) {
+        return NextResponse.json(
+          { error: "Yalnızca şube / toptan / toptan TEO" },
+          { status: 400 }
+        );
+      }
+      sale.partyId = data.partyId as unknown as typeof sale.partyId;
+    }
+
+    if (data.date) sale.date = toUtcNoon(data.date);
+    if (data.note !== undefined) {
+      sale.note = data.note.trim() || "Açılış alacağı (sisteme giriş)";
+    }
+
+    if (data.amount !== undefined) {
+      const amount = roundMoney(data.amount);
+      const paidCheck =
+        data.paidAmount !== undefined
+          ? roundMoney(data.paidAmount)
+          : roundMoney(sale.paidAmount ?? 0);
+      if (paidCheck > amount + 0.0001) {
+        return NextResponse.json(
+          {
+            error: `Tahsilat (${paidCheck} EUR) yeni tutardan büyük olamaz`,
+          },
+          { status: 400 }
+        );
+      }
+      sale.totalRevenue = amount;
+      sale.totalNet = amount;
+      sale.totalCogs = 0;
+      sale.invoiced = false;
+      sale.lines = [];
+    }
+
+    const touchPayment =
+      data.paidAmount !== undefined ||
+      data.paymentMethod !== undefined ||
+      data.paymentDate !== undefined;
+
+    if (touchPayment) {
+      const total = roundMoney(sale.totalRevenue ?? 0);
+      const newPaid =
+        data.paidAmount !== undefined
+          ? roundMoney(data.paidAmount)
+          : roundMoney(sale.paidAmount ?? 0);
+
+      if (newPaid > total + 0.0001) {
+        return NextResponse.json(
+          { error: "Tahsilat tutarı alacaktan büyük olamaz" },
+          { status: 400 }
+        );
+      }
+
+      const payments = await Payment.find({
+        saleId: id,
+        direction: "receive",
+      }).sort({ date: 1, createdAt: 1 });
+
+      if (newPaid <= 0.0001) {
+        await Payment.deleteMany({ saleId: id, direction: "receive" });
+        sale.paidAmount = 0;
+      } else {
+        const method = data.paymentMethod ?? payments[0]?.method ?? "cash";
+        const payDate = data.paymentDate
+          ? toUtcNoon(data.paymentDate)
+          : payments[0]?.date ?? sale.date;
+
+        if (payments.length === 0) {
+          await Payment.create({
+            partyId: sale.partyId,
+            direction: "receive",
+            amount: newPaid,
+            method,
+            date: payDate,
+            saleId: sale._id,
+            note: "Açılış alacağı tahsilatı",
+          });
+        } else {
+          const first = payments[0];
+          first.amount = newPaid;
+          first.method = method;
+          first.date = payDate;
+          first.partyId = sale.partyId;
+          first.note = first.note || "Açılış alacağı tahsilatı";
+          await first.save();
+          if (payments.length > 1) {
+            const extraIds = payments.slice(1).map((p) => p._id);
+            await Payment.deleteMany({ _id: { $in: extraIds } });
+          }
+        }
+        sale.paidAmount = newPaid;
+      }
+    } else if (data.partyId) {
+      await Payment.updateMany(
+        { saleId: id, direction: "receive" },
+        { $set: { partyId: sale.partyId } }
+      );
+    }
+
+    await sale.save();
+    return NextResponse.json(sale);
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Hata" },
+      { status: 400 }
+    );
+  }
+}
+
+export async function DELETE(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { error } = await requireSession();
+  if (error) return error;
+
+  const { id } = await params;
+  if (!Types.ObjectId.isValid(id)) {
+    return NextResponse.json({ error: "Geçersiz id" }, { status: 400 });
+  }
+
+  try {
+    await connectDb();
+    const sale = await Sale.findById(id);
+    if (!sale || !sale.isOpening) {
+      return NextResponse.json(
+        { error: "Açılış alacağı bulunamadı" },
+        { status: 404 }
+      );
+    }
+    await Payment.deleteMany({ saleId: id });
+    await Sale.deleteOne({ _id: id });
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Hata" },
+      { status: 400 }
+    );
+  }
+}

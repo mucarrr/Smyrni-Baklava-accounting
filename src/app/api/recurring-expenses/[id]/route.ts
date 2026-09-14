@@ -1,0 +1,63 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { connectDb } from "@/lib/mongodb";
+import { requireSession } from "@/lib/api";
+import {
+  RecurringExpense,
+  RECURRING_FIXED_CATEGORIES,
+} from "@/lib/models/RecurringExpense";
+import { EXPENSE_METHODS } from "@/lib/models/Payment";
+
+const updateSchema = z.object({
+  category: z.enum(RECURRING_FIXED_CATEGORIES).optional(),
+  description: z.string().optional(),
+  amountNet: z.number().positive().optional(),
+  vatRate: z
+    .union([z.literal(0), z.literal(0.13), z.literal(0.24)])
+    .optional(),
+  method: z.enum(EXPENSE_METHODS).optional(),
+  active: z.boolean().optional(),
+});
+
+export async function PATCH(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { error } = await requireSession();
+  if (error) return error;
+
+  const { id } = await params;
+  const parsed = updateSchema.safeParse(await req.json());
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+  }
+
+  await connectDb();
+  const item = await RecurringExpense.findByIdAndUpdate(id, parsed.data, {
+    new: true,
+  }).lean();
+  if (!item) {
+    return NextResponse.json({ error: "Şablon bulunamadı" }, { status: 404 });
+  }
+  return NextResponse.json(item);
+}
+
+export async function DELETE(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { error } = await requireSession();
+  if (error) return error;
+
+  const { id } = await params;
+  await connectDb();
+  const item = await RecurringExpense.findByIdAndUpdate(
+    id,
+    { active: false },
+    { new: true }
+  ).lean();
+  if (!item) {
+    return NextResponse.json({ error: "Şablon bulunamadı" }, { status: 404 });
+  }
+  return NextResponse.json({ ok: true });
+}

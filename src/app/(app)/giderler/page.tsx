@@ -1,0 +1,890 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  PageHeader,
+  Panel,
+  Field,
+  inputClass,
+  btnPrimary,
+  btnGhost,
+} from "@/components/ui/primitives";
+import {
+  formatEur,
+  formatDateTr,
+  todayInputValue,
+  dateInputToIso,
+  toDateInputValue,
+  currentMonthInput,
+} from "@/lib/utils";
+import { grossFromNet, roundMoney, vatAmount } from "@/lib/vat";
+
+const CATEGORIES = [
+  "kira",
+  "maaş",
+  "elektrik",
+  "su",
+  "doğalgaz",
+  "internet",
+  "telefon",
+  "sigorta",
+  "bakım",
+  "temizlik",
+  "muhasebe",
+  "vergi",
+  "EXTRA",
+  "EFKA",
+  "diğer",
+] as const;
+
+const PRESET = new Set<string>(CATEGORIES);
+const NEW_CATEGORY = "__yeni__";
+
+/** Bu kategoriler aylık otomatik eklenmez */
+const NO_RECURRING = new Set(["elektrik", "su", "doğalgaz", "maaş"]);
+
+function canRecurringCategory(cat: string) {
+  const c = cat.trim();
+  if (!c) return false;
+  return !NO_RECURRING.has(c.toLowerCase());
+}
+
+const METHOD_LABEL: Record<string, string> = {
+  cash: "Nakit",
+  bank: "Banka",
+};
+
+type ExpenseRow = {
+  _id: string;
+  kind: string;
+  category: string;
+  description?: string;
+  amountNet: number;
+  vatRate: number;
+  date: string;
+  method: string;
+  paidAmount?: number;
+};
+
+type RecurringRow = {
+  _id: string;
+  category: string;
+  description?: string;
+  amountNet: number;
+  vatRate: number;
+  method: string;
+};
+
+export default function GiderlerPage() {
+  const [items, setItems] = useState<ExpenseRow[]>([]);
+  const [categorySelect, setCategorySelect] = useState<string>("kira");
+  const [customCategory, setCustomCategory] = useState("");
+  const [description, setDescription] = useState("");
+  const [amountNet, setAmountNet] = useState("");
+  const [vatRate, setVatRate] = useState(0.24);
+  const [date, setDate] = useState(todayInputValue());
+  const [method, setMethod] = useState("bank");
+  const [monthlyRecurring, setMonthlyRecurring] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [msgError, setMsgError] = useState(false);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState({
+    categorySelect: "kira",
+    customCategory: "",
+    description: "",
+    amountNet: "",
+    vatRate: 0.24,
+    date: "",
+    method: "bank",
+  });
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<RecurringRow[]>([]);
+
+  const [payExpenseId, setPayExpenseId] = useState("");
+  const [payDate, setPayDate] = useState(todayInputValue());
+  const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState("bank");
+  const [payBusy, setPayBusy] = useState(false);
+
+  const category =
+    categorySelect === NEW_CATEGORY
+      ? customCategory.trim()
+      : categorySelect;
+  const canRecurring = canRecurringCategory(category);
+
+  const categoryOptions = useMemo(() => {
+    const extra = new Set<string>();
+    for (const e of items) {
+      if (e.category && !PRESET.has(e.category)) extra.add(e.category);
+    }
+    for (const t of templates) {
+      if (t.category && !PRESET.has(t.category)) extra.add(t.category);
+    }
+    return [...CATEGORIES, ...Array.from(extra).sort((a, b) => a.localeCompare(b, "tr"))];
+  }, [items, templates]);
+
+  async function load() {
+    const res = await fetch("/api/expenses");
+    if (res.ok) setItems(await res.json());
+  }
+
+  async function loadTemplates() {
+    const res = await fetch("/api/recurring-expenses");
+    if (res.ok) setTemplates(await res.json());
+  }
+
+  /** Sayfa açılınca bu ayın sabit + maaş kayıtlarını eksiksiz yap */
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      await fetch("/api/expenses/apply-recurring", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ month: currentMonthInput() }),
+      });
+      if (cancelled) return;
+      await load();
+      await loadTemplates();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const preview = useMemo(() => {
+    const net = Number(amountNet);
+    if (!(net > 0) || Number.isNaN(net)) return null;
+    const vat = vatAmount(net, vatRate);
+    return {
+      vat,
+      gross: grossFromNet(net, vatRate),
+    };
+  }, [amountNet, vatRate]);
+
+  const monthTotal = useMemo(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    let gross = 0;
+    for (const e of items) {
+      const d = new Date(e.date);
+      if (d.getFullYear() === y && d.getMonth() === m) {
+        gross += grossFromNet(e.amountNet, e.vatRate);
+      }
+    }
+    return roundMoney(gross);
+  }, [items]);
+
+  const openExpenses = useMemo(
+    () =>
+      items
+        .map((e) => {
+          const total = grossFromNet(e.amountNet, e.vatRate);
+          const paid = roundMoney(e.paidAmount ?? 0);
+          const remaining = roundMoney(total - paid);
+          return { ...e, total, paid, remaining };
+        })
+        .filter((e) => e.remaining > 0.0001),
+    [items]
+  );
+
+  const openDebtTotal = useMemo(
+    () => roundMoney(openExpenses.reduce((s, e) => s + e.remaining, 0)),
+    [openExpenses]
+  );
+
+  const selectedPay = useMemo(
+    () => openExpenses.find((e) => e._id === payExpenseId) ?? null,
+    [openExpenses, payExpenseId]
+  );
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const net = Number(amountNet);
+    if (!(net > 0)) {
+      setMsgError(true);
+      setMsg("Tutar zorunlu");
+      return;
+    }
+    if (!category) {
+      setMsgError(true);
+      setMsg("Kategori yazın veya seçin");
+      return;
+    }
+    const wantRecurring = monthlyRecurring && canRecurring;
+    const res = await fetch("/api/expenses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: "isletme",
+        category,
+        description: description.trim(),
+        amountNet: net,
+        vatRate,
+        date: dateInputToIso(date),
+        method,
+        monthlyRecurring: wantRecurring,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg(typeof data.error === "string" ? data.error : "Kaydedilemedi");
+      return;
+    }
+    setDescription("");
+    setAmountNet("");
+    setDate(todayInputValue());
+    setCustomCategory("");
+    if (categorySelect === NEW_CATEGORY) {
+      setCategorySelect(category);
+    }
+    setMonthlyRecurring(false);
+    setMsgError(false);
+    setMsg(
+      wantRecurring
+        ? "Gider kaydedildi — sonraki aylarda otomatik eklenecek"
+        : "Gider kaydedildi"
+    );
+    load();
+    loadTemplates();
+  }
+
+  function startEdit(row: ExpenseRow) {
+    const known = PRESET.has(row.category) || categoryOptions.includes(row.category);
+    setEditingId(row._id);
+    setEditDraft({
+      categorySelect: known ? row.category : NEW_CATEGORY,
+      customCategory: known ? "" : row.category,
+      description: row.description ?? "",
+      amountNet: String(row.amountNet),
+      vatRate: row.vatRate,
+      date: toDateInputValue(row.date),
+      method: row.method,
+    });
+  }
+
+  async function saveEdit(id: string) {
+    const net = Number(editDraft.amountNet);
+    const nextCategory =
+      editDraft.categorySelect === NEW_CATEGORY
+        ? editDraft.customCategory.trim()
+        : editDraft.categorySelect;
+    if (!(net > 0)) {
+      setMsgError(true);
+      setMsg("Tutar zorunlu");
+      return;
+    }
+    if (!nextCategory) {
+      setMsgError(true);
+      setMsg("Kategori yazın veya seçin");
+      return;
+    }
+    setBusyId(id);
+    const res = await fetch(`/api/expenses/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        category: nextCategory,
+        description: editDraft.description.trim(),
+        amountNet: net,
+        vatRate: editDraft.vatRate,
+        date: dateInputToIso(editDraft.date),
+        method: editDraft.method,
+      }),
+    });
+    setBusyId(null);
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg("Güncellenemedi");
+      return;
+    }
+    setEditingId(null);
+    setMsgError(false);
+    setMsg("Gider güncellendi");
+    load();
+  }
+
+  async function removeExpense(row: ExpenseRow) {
+    if (!window.confirm(`${row.category} gideri silinsin mi?`)) return;
+    setBusyId(row._id);
+    const res = await fetch(`/api/expenses/${row._id}`, { method: "DELETE" });
+    setBusyId(null);
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg("Silinemedi");
+      return;
+    }
+    if (editingId === row._id) setEditingId(null);
+    setMsgError(false);
+    setMsg("Gider silindi");
+    load();
+  }
+
+  async function removeTemplate(t: RecurringRow) {
+    if (
+      !window.confirm(
+        `${t.category} için aylık otomatik ekleme durdurulsun mu?`
+      )
+    ) {
+      return;
+    }
+    const res = await fetch(`/api/recurring-expenses/${t._id}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg("Durdurulamadı");
+      return;
+    }
+    setMsgError(false);
+    setMsg("Aylık otomatik ekleme kapatıldı");
+    loadTemplates();
+  }
+
+  async function submitPayment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!payExpenseId || !selectedPay) {
+      setMsgError(true);
+      setMsg("Ödeme için gider seç");
+      return;
+    }
+    const amount = Number(payAmount);
+    if (!(amount > 0)) {
+      setMsgError(true);
+      setMsg("Ödeme tutarı zorunlu");
+      return;
+    }
+    if (amount > selectedPay.remaining + 0.0001) {
+      setMsgError(true);
+      setMsg(
+        `Kalan borçtan fazla olamaz (${formatEur(selectedPay.remaining)})`
+      );
+      return;
+    }
+    setPayBusy(true);
+    const res = await fetch(`/api/expenses/${payExpenseId}/payments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amount,
+        date: dateInputToIso(payDate),
+        method: payMethod,
+      }),
+    });
+    const data = await res.json();
+    setPayBusy(false);
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg(typeof data.error === "string" ? data.error : "Ödeme kaydedilemedi");
+      return;
+    }
+    setMsgError(false);
+    setMsg("Ödeme kaydedildi");
+    setPayAmount("");
+    setPayDate(todayInputValue());
+    setPayMethod("bank");
+    const updated = data.expense as ExpenseRow | undefined;
+    if (updated) {
+      const total = grossFromNet(updated.amountNet, updated.vatRate);
+      const rem = roundMoney(total - (updated.paidAmount ?? 0));
+      if (rem <= 0.0001) setPayExpenseId("");
+    }
+    load();
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title="Sabit giderler"
+        description="Gider = borç. Ödeme tarih + tutar ile manuel girilir. Kira için ‘her ay otomatik’ işaretlenebilir."
+        actions={
+          <div className="text-right text-sm">
+            <div className="text-(--muted)">Açık gider borcu</div>
+            <div className="font-medium">{formatEur(openDebtTotal)}</div>
+            <div className="mt-1 text-xs text-(--muted)">
+              Bu ay brüt {formatEur(monthTotal)}
+            </div>
+          </div>
+        }
+      />
+      {msg ? (
+        <p
+          className={`mb-3 text-sm ${msgError ? "text-red-700" : "text-(--accent)"}`}
+        >
+          {msg}
+        </p>
+      ) : null}
+
+      <Panel className="mb-4">
+        <h3 className="mb-3 font-medium">Gider girişi</h3>
+        <form
+          onSubmit={submit}
+          className="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
+        >
+          <Field label="Kategori">
+            <select
+              className={inputClass}
+              value={categorySelect}
+              onChange={(e) => {
+                const next = e.target.value;
+                setCategorySelect(next);
+                if (next !== NEW_CATEGORY) {
+                  setCustomCategory("");
+                  if (!canRecurringCategory(next)) setMonthlyRecurring(false);
+                } else {
+                  setMonthlyRecurring(false);
+                }
+              }}
+              required
+            >
+              {categoryOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+              <option value={NEW_CATEGORY}>+ Yeni kategori…</option>
+            </select>
+          </Field>
+          {categorySelect === NEW_CATEGORY ? (
+            <Field label="Yeni kategori adı">
+              <input
+                className={inputClass}
+                value={customCategory}
+                onChange={(e) => {
+                  setCustomCategory(e.target.value);
+                  if (!canRecurringCategory(e.target.value)) {
+                    setMonthlyRecurring(false);
+                  }
+                }}
+                placeholder="örn. reklam"
+                required
+              />
+            </Field>
+          ) : null}
+          <Field label="Tarih">
+            <input
+              className={inputClass}
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Ödeme">
+            <select
+              className={inputClass}
+              value={method}
+              onChange={(e) => setMethod(e.target.value)}
+            >
+              <option value="cash">Nakit</option>
+              <option value="bank">Banka</option>
+            </select>
+          </Field>
+          <Field label="Tutar net (EUR)">
+            <input
+              className={inputClass}
+              type="number"
+              step="any"
+              min="0"
+              value={amountNet}
+              onChange={(e) => setAmountNet(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="KDV">
+            <select
+              className={inputClass}
+              value={vatRate}
+              onChange={(e) => setVatRate(Number(e.target.value))}
+            >
+              <option value={0.24}>%24</option>
+              <option value={0.13}>%13</option>
+              <option value={0}>%0</option>
+            </select>
+          </Field>
+          <Field label="Açıklama">
+            <input
+              className={inputClass}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="örn. Dükkan kirası"
+            />
+          </Field>
+
+          <label
+            className={`md:col-span-2 lg:col-span-3 flex items-start gap-2 rounded border border-(--line) bg-(--bg) px-3 py-2 text-sm ${canRecurring ? "" : "opacity-60"}`}
+          >
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={monthlyRecurring && canRecurring}
+              disabled={!canRecurring}
+              onChange={(e) => setMonthlyRecurring(e.target.checked)}
+            />
+            <span>
+              <span className="font-medium">Her ay otomatik eklensin</span>
+              <span className="mt-0.5 block text-(--muted)">
+                {canRecurring
+                  ? "Bu tutar sonraki aylarda otomatik gider olarak yazılır (sayfa açılınca)."
+                  : "Elektrik, su, doğalgaz ve maaş için bu seçenek yok — değişkenler elle; maaş cari personelden."}
+              </span>
+            </span>
+          </label>
+
+          {preview ? (
+            <div className="md:col-span-2 lg:col-span-3 rounded border border-(--line) bg-(--bg) px-3 py-2 text-sm">
+              <span className="text-(--muted)">KDV: </span>
+              {formatEur(preview.vat)}
+              <span className="mx-3 text-(--muted)">·</span>
+              <span className="text-(--muted)">Brüt: </span>
+              <span className="font-medium">{formatEur(preview.gross)}</span>
+            </div>
+          ) : null}
+
+          <div className="flex items-end">
+            <button className={btnPrimary} type="submit">
+              Kaydet
+            </button>
+          </div>
+        </form>
+      </Panel>
+
+      <Panel className="mb-4">
+        <h3 className="mb-1 font-medium">Ödeme</h3>
+        <p className="mb-3 text-sm text-(--muted)">
+          Açık gider borcuna tarih, tutar ve ödeme yöntemi gir.
+        </p>
+        {openExpenses.length ? (
+          <form
+            onSubmit={submitPayment}
+            className="grid gap-3 md:grid-cols-2 lg:grid-cols-5"
+          >
+            <Field label="Gider">
+              <select
+                className={inputClass}
+                value={payExpenseId}
+                onChange={(e) => {
+                  setPayExpenseId(e.target.value);
+                  const row = openExpenses.find((x) => x._id === e.target.value);
+                  setPayAmount(row ? String(row.remaining) : "");
+                  if (row?.method) setPayMethod(row.method);
+                }}
+                required
+              >
+                <option value="">Seç</option>
+                {openExpenses.map((e) => (
+                  <option key={e._id} value={e._id}>
+                    {formatDateTr(e.date)} · {e.category}
+                    {e.description ? ` · ${e.description}` : ""} · kalan{" "}
+                    {formatEur(e.remaining)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Ödeme tarihi">
+              <input
+                className={inputClass}
+                type="date"
+                value={payDate}
+                onChange={(e) => setPayDate(e.target.value)}
+                required
+              />
+            </Field>
+            <Field
+              label={
+                selectedPay
+                  ? `Tutar (kalan ${formatEur(selectedPay.remaining)})`
+                  : "Tutar"
+              }
+            >
+              <input
+                className={inputClass}
+                type="number"
+                step="any"
+                min="0"
+                max={selectedPay?.remaining || undefined}
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+                required
+              />
+            </Field>
+            <Field label="Ödeme yöntemi">
+              <select
+                className={inputClass}
+                value={payMethod}
+                onChange={(e) => setPayMethod(e.target.value)}
+              >
+                <option value="bank">Banka</option>
+                <option value="cash">Nakit</option>
+              </select>
+            </Field>
+            <div className="flex items-end">
+              <button
+                className={btnPrimary}
+                type="submit"
+                disabled={payBusy || !payExpenseId}
+              >
+                Ödemeyi kaydet
+              </button>
+            </div>
+          </form>
+        ) : (
+          <p className="text-sm text-(--muted)">Açık gider borcu yok.</p>
+        )}
+      </Panel>
+
+      {templates.length ? (
+        <Panel className="mb-4 overflow-x-auto">
+          <h3 className="mb-2 text-sm font-medium">
+            Aylık otomatik eklenen sabitler
+          </h3>
+          <table className="w-full text-left text-sm">
+            <thead className="text-(--muted)">
+              <tr>
+                <th className="pb-2 font-medium">Kategori</th>
+                <th className="pb-2 font-medium">Açıklama</th>
+                <th className="pb-2 font-medium">Net</th>
+                <th className="pb-2 font-medium">KDV</th>
+                <th className="pb-2 font-medium" />
+              </tr>
+            </thead>
+            <tbody>
+              {templates.map((t) => (
+                <tr key={t._id} className="border-t border-(--line)">
+                  <td className="py-2">{t.category}</td>
+                  <td className="py-2">{t.description || "—"}</td>
+                  <td className="py-2">{formatEur(t.amountNet)}</td>
+                  <td className="py-2">%{Math.round(t.vatRate * 100)}</td>
+                  <td className="py-2">
+                    <button
+                      type="button"
+                      className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                      onClick={() => removeTemplate(t)}
+                    >
+                      Durdur
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Panel>
+      ) : null}
+
+      <Panel className="overflow-x-auto">
+        <h3 className="mb-2 text-sm font-medium">Gider listesi (borç)</h3>
+        <table className="w-full min-w-160 text-left text-sm">
+          <thead className="text-(--muted)">
+            <tr>
+              <th className="pb-2 font-medium">Tarih</th>
+              <th className="pb-2 font-medium">Kategori</th>
+              <th className="pb-2 font-medium">Açıklama</th>
+              <th className="pb-2 font-medium">Borç</th>
+              <th className="pb-2 font-medium">Ödenen</th>
+              <th className="pb-2 font-medium">Kalan</th>
+              <th className="pb-2 font-medium">Ödeme</th>
+              <th className="pb-2 w-28" />
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((row) => {
+              const isEditing = editingId === row._id;
+              const net = isEditing
+                ? Number(editDraft.amountNet) || 0
+                : row.amountNet;
+              const rate = isEditing ? editDraft.vatRate : row.vatRate;
+              const total = grossFromNet(net, rate);
+              const paid = roundMoney(row.paidAmount ?? 0);
+              const remaining = roundMoney(total - paid);
+
+              return (
+                <tr key={row._id} className="border-t border-(--line)">
+                  <td className="py-2 align-middle">
+                    {isEditing ? (
+                      <input
+                        className={`${inputClass} min-w-28`}
+                        type="date"
+                        value={editDraft.date}
+                        onChange={(e) =>
+                          setEditDraft((d) => ({
+                            ...d,
+                            date: e.target.value,
+                          }))
+                        }
+                      />
+                    ) : (
+                      formatDateTr(row.date)
+                    )}
+                  </td>
+                  <td className="py-2 align-middle">
+                    {isEditing ? (
+                      <div className="flex min-w-40 flex-col gap-1">
+                        <select
+                          className={inputClass}
+                          value={editDraft.categorySelect}
+                          onChange={(e) =>
+                            setEditDraft((d) => ({
+                              ...d,
+                              categorySelect: e.target.value,
+                              customCategory:
+                                e.target.value === NEW_CATEGORY
+                                  ? d.customCategory
+                                  : "",
+                            }))
+                          }
+                        >
+                          {categoryOptions.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                          <option value={NEW_CATEGORY}>+ Yeni kategori…</option>
+                        </select>
+                        {editDraft.categorySelect === NEW_CATEGORY ? (
+                          <input
+                            className={inputClass}
+                            value={editDraft.customCategory}
+                            onChange={(e) =>
+                              setEditDraft((d) => ({
+                                ...d,
+                                customCategory: e.target.value,
+                              }))
+                            }
+                            placeholder="Kategori adı"
+                          />
+                        ) : null}
+                      </div>
+                    ) : (
+                      row.category
+                    )}
+                  </td>
+                  <td className="py-2 align-middle">
+                    {isEditing ? (
+                      <input
+                        className={`${inputClass} min-w-28`}
+                        value={editDraft.description}
+                        onChange={(e) =>
+                          setEditDraft((d) => ({
+                            ...d,
+                            description: e.target.value,
+                          }))
+                        }
+                      />
+                    ) : (
+                      row.description || "—"
+                    )}
+                  </td>
+                  <td className="py-2 align-middle">
+                    {isEditing ? (
+                      <input
+                        className={`${inputClass} min-w-24`}
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={editDraft.amountNet}
+                        title="Net tutar"
+                        onChange={(e) =>
+                          setEditDraft((d) => ({
+                            ...d,
+                            amountNet: e.target.value,
+                          }))
+                        }
+                      />
+                    ) : (
+                      formatEur(total)
+                    )}
+                  </td>
+                  <td className="py-2 align-middle">{formatEur(paid)}</td>
+                  <td className="py-2 align-middle font-medium">
+                    {formatEur(remaining)}
+                  </td>
+                  <td className="py-2 align-middle">
+                    {isEditing ? (
+                      <select
+                        className={inputClass}
+                        value={editDraft.method}
+                        onChange={(e) =>
+                          setEditDraft((d) => ({
+                            ...d,
+                            method: e.target.value,
+                          }))
+                        }
+                      >
+                        <option value="cash">Nakit</option>
+                        <option value="bank">Banka</option>
+                      </select>
+                    ) : (
+                      METHOD_LABEL[row.method] ?? row.method
+                    )}
+                  </td>
+                  <td className="py-2 align-middle">
+                    {isEditing ? (
+                      <div className="flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          className={`${btnPrimary} px-2 py-1 text-xs`}
+                          disabled={busyId === row._id}
+                          onClick={() => saveEdit(row._id)}
+                        >
+                          Kaydet
+                        </button>
+                        <button
+                          type="button"
+                          className={`${btnGhost} px-2 py-1 text-xs`}
+                          disabled={busyId === row._id}
+                          onClick={() => setEditingId(null)}
+                        >
+                          İptal
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1">
+                        {remaining > 0.0001 ? (
+                          <button
+                            type="button"
+                            className={`${btnGhost} px-2 py-1 text-xs`}
+                            onClick={() => {
+                              setPayExpenseId(row._id);
+                              setPayAmount("");
+                            }}
+                          >
+                            Öde
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          className={`${btnGhost} px-2 py-1 text-xs`}
+                          disabled={busyId === row._id}
+                          onClick={() => startEdit(row)}
+                        >
+                          Düzenle
+                        </button>
+                        <button
+                          type="button"
+                          className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                          disabled={busyId === row._id}
+                          onClick={() => removeExpense(row)}
+                        >
+                          Sil
+                        </button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+            {!items.length ? (
+              <tr>
+                <td colSpan={8} className="py-4 text-(--muted)">
+                  Henüz gider yok.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </Panel>
+    </div>
+  );
+}

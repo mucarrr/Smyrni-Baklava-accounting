@@ -24,3 +24,9 @@ body {
   color: var(--ink);
   font-family: var(--font-sans), system-ui, sans-serif;
 }
+
+@media print {
+  body {
+    background: white;
+  }
+}

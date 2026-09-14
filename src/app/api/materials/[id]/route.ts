@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
-import { Material, MATERIAL_CATEGORIES, MATERIAL_UNITS } from "@/lib/models/Material";
+import {
+  Material,
+  MATERIAL_CATEGORIES,
+  MATERIAL_UNITS,
+  normalizeMaterialCategory,
+} from "@/lib/models/Material";
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
@@ -23,17 +28,30 @@ export async function PATCH(
 
   const { id } = await params;
   const body = await req.json();
-  const parsed = updateSchema.safeParse(body);
+  const parsed = updateSchema.safeParse({
+    ...body,
+    category:
+      body.category !== undefined
+        ? normalizeMaterialCategory(body.category)
+        : undefined,
+  });
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
   await connectDb();
-  const item = await Material.findByIdAndUpdate(id, parsed.data, {
+  const data = { ...parsed.data };
+  if (data.category !== undefined) {
+    data.category = normalizeMaterialCategory(data.category);
+  }
+  const item = await Material.findByIdAndUpdate(id, data, {
     new: true,
   }).lean();
   if (!item) {
     return NextResponse.json({ error: "Hammadde bulunamadı" }, { status: 404 });
   }
-  return NextResponse.json(item);
+  return NextResponse.json({
+    ...item,
+    category: normalizeMaterialCategory(item.category),
+  });
 }

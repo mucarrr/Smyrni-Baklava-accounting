@@ -105,7 +105,7 @@ function buildMonths(movements: LeanMov[]): Map<string, MonthStat> {
   return map;
 }
 
-/** Ürün ayrıntı — aylık kullanım kod bazında (toplam değil) */
+/** Ürün ayrıntı — girişler + kod×ay kullanım dökümü */
 export async function productDetailByNameKey(nameKey: string) {
   const materials = await findMaterialsByNameKey(nameKey);
   if (!materials.length) return null;
@@ -132,6 +132,12 @@ export async function productDetailByNameKey(nameKey: string) {
     return materialCodeKey(mov.code || mat?.code);
   };
 
+  const displayCodeOf = (ck: string, mov?: LeanMov) => {
+    if (ck === "_") return "—";
+    if (mov?.code?.trim()) return mov.code.trim();
+    return ck;
+  };
+
   /** kod → hareketler */
   const byCode = new Map<string, LeanMov[]>();
   for (const mov of movements) {
@@ -151,6 +157,37 @@ export async function productDetailByNameKey(nameKey: string) {
     monthsByCode.set(ck, buildMonths(list));
   }
 
+  /** Aylık kullanım satırları: her kod × ay ayrı (toplam yok) */
+  const monthlyUsage: {
+    month: string;
+    label: string;
+    code: string;
+    openingStock: number;
+    used: number;
+    usedValue: number;
+  }[] = [];
+
+  for (const [ck, monthMap] of monthsByCode) {
+    const sample = byCode.get(ck)?.[0];
+    const codeLabel = displayCodeOf(ck, sample);
+    for (const stat of monthMap.values()) {
+      if (stat.used <= 0 && stat.openingStock === 0) continue;
+      monthlyUsage.push({
+        month: stat.month,
+        label: stat.label,
+        code: codeLabel,
+        openingStock: stat.openingStock,
+        used: stat.used,
+        usedValue: stat.usedValue,
+      });
+    }
+  }
+
+  monthlyUsage.sort((a, b) => {
+    if (a.month !== b.month) return b.month.localeCompare(a.month);
+    return a.code.localeCompare(b.code, "tr");
+  });
+
   const usedByOpening = new Map<string, number>();
   for (const mov of movements) {
     if (mov.type !== "consume" || !mov.sourceMovementId) continue;
@@ -158,22 +195,58 @@ export async function productDetailByNameKey(nameKey: string) {
     usedByOpening.set(src, (usedByOpening.get(src) ?? 0) + Math.abs(mov.qty));
   }
 
+  /** satır bazında ay ay kullanım (o açılıştan düşülenler) */
+  const usedByOpeningMonth = new Map<
+    string,
+    { month: string; label: string; used: number; usedValue: number }[]
+  >();
+  for (const mov of movements) {
+    if (mov.type !== "consume" || !mov.sourceMovementId) continue;
+    const src = String(mov.sourceMovementId);
+    const d = new Date(mov.date);
+    const mk = monthKey(d);
+    const label = firstOfMonth(d.getFullYear(), d.getMonth()).toLocaleDateString(
+      "tr-TR",
+      { month: "long", year: "numeric" }
+    );
+    const q = Math.abs(mov.qty);
+    const rate = mov.vatRate ?? 0;
+    const net = mov.unitPrice ?? 0;
+    const list = usedByOpeningMonth.get(src) ?? [];
+    const existing = list.find((x) => x.month === mk);
+    if (existing) {
+      existing.used = roundMoney(existing.used + q);
+      existing.usedValue = roundMoney(
+        existing.usedValue + q * grossFromNet(net, rate)
+      );
+    } else {
+      list.push({
+        month: mk,
+        label,
+        used: roundMoney(q),
+        usedValue: roundMoney(q * grossFromNet(net, rate)),
+      });
+    }
+    usedByOpeningMonth.set(src, list);
+  }
+
   const openings = movements
-    .filter((m) => m.type === "opening")
+    .filter((m) => m.type === "opening" || m.type === "purchase")
     .map((mov) => {
       const mat = materialById.get(String(mov.materialId));
       const usedQty = usedByOpening.get(String(mov._id)) ?? 0;
       const remainingQty = Math.max(0, roundMoney(mov.qty - usedQty));
       const codeRaw = (mov.code || mat?.code || "").trim() || "—";
-      const ck = materialCodeKey(codeRaw);
       const vat = mov.vatRate ?? mat?.vatRate ?? 0;
       const net = mov.unitPrice ?? 0;
       const vatLine = roundMoney(remainingQty * vatAmount(net, vat));
       const valueGross = roundMoney(remainingQty * grossFromNet(net, vat));
-      const mk = monthKey(new Date(mov.date));
-      const monthStat = monthsByCode.get(ck)?.get(mk);
+      const usageByMonth = (usedByOpeningMonth.get(String(mov._id)) ?? []).sort(
+        (a, b) => b.month.localeCompare(a.month)
+      );
       return {
         _id: String(mov._id),
+        type: mov.type,
         date: mov.date,
         code: codeRaw,
         expiryDate: mov.expiryDate ?? null,
@@ -185,9 +258,7 @@ export async function productDetailByNameKey(nameKey: string) {
         originalQty: mov.qty,
         usedQty: roundMoney(usedQty),
         remainingQty,
-        monthOpeningStock: monthStat?.openingStock ?? 0,
-        monthUsed: monthStat?.used ?? 0,
-        monthUsedValue: monthStat?.usedValue ?? 0,
+        usageByMonth,
       };
     })
     .sort(
@@ -200,5 +271,6 @@ export async function productDetailByNameKey(nameKey: string) {
     unit,
     qtyOnHand,
     openings,
+    monthlyUsage,
   };
 }

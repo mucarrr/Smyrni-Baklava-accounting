@@ -1,202 +1,1140 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   PageHeader,
   Panel,
   Field,
   inputClass,
   btnPrimary,
+  btnGhost,
 } from "@/components/ui/primitives";
-import { formatEur } from "@/lib/utils";
+import {
+  formatEur,
+  formatDateTr,
+  todayInputValue,
+  dateInputToIso,
+  toDateInputValue,
+} from "@/lib/utils";
+import { roundMoney, grossFromNet } from "@/lib/vat";
+import { useRegisterShare } from "@/components/share/ShareContext";
 
-type Party = { _id: string; name: string };
+type Party = { _id: string; name: string; type?: string };
 type Product = {
   _id: string;
   name: string;
   unit: string;
   defaultSalePrice: number;
+  vatRate?: number;
+};
+type SaleLine = {
+  productId?:
+    | string
+    | { _id?: string; name?: string; unit?: string };
+  qty: number;
+  unitPrice: number;
+  vatRate?: number;
 };
 type Sale = {
   _id: string;
   date: string;
   totalRevenue: number;
-  totalCogs: number;
-  partyId?: { name: string };
+  paidAmount?: number;
+  invoiced?: boolean;
+  isOpening?: boolean;
+  note?: string;
+  lines?: SaleLine[];
+  partyId?: { _id?: string; name: string; type?: string } | string;
+  lastPayment?: {
+    date: string;
+    amount: number;
+    method: string;
+  } | null;
 };
 
+type DraftLine = {
+  productId: string;
+  qty: string;
+  unitPrice: string;
+};
+
+const TYPE_LABEL: Record<string, string> = {
+  store: "Şube",
+  wholesale: "Toptan",
+  wholesale_teo: "Toptan TEO",
+};
+
+const METHOD_LABEL: Record<string, string> = {
+  cash: "Nakit",
+  bank: "Banka",
+};
+
+function emptyLine(): DraftLine {
+  return { productId: "", qty: "", unitPrice: "" };
+}
+
+function lineProductName(line: SaleLine): string {
+  if (line.productId && typeof line.productId === "object") {
+    return line.productId.name ?? "?";
+  }
+  return "?";
+}
+
+function lineProductId(line: SaleLine): string {
+  if (line.productId && typeof line.productId === "object") {
+    return String(line.productId._id ?? "");
+  }
+  return String(line.productId ?? "");
+}
+
+function salePartyId(s: Sale): string {
+  if (s.partyId && typeof s.partyId === "object") {
+    return String(s.partyId._id ?? "");
+  }
+  return String(s.partyId ?? "");
+}
+
+function salePartyName(s: Sale): string {
+  if (s.partyId && typeof s.partyId === "object") {
+    return s.partyId.name ?? "—";
+  }
+  return "—";
+}
+
+function salePartyType(s: Sale): string | undefined {
+  if (s.partyId && typeof s.partyId === "object") return s.partyId.type;
+  return undefined;
+}
+
+function saleIsInvoiced(s: Sale): boolean {
+  if (typeof s.invoiced === "boolean") return s.invoiced;
+  return (s.lines ?? []).some((l) => (l.vatRate ?? 0) > 0);
+}
+
 export default function TepsiPage() {
-  const [stores, setStores] = useState<Party[]>([]);
+  const [parties, setParties] = useState<Party[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
   const [partyId, setPartyId] = useState("");
-  const [productId, setProductId] = useState("");
-  const [qty, setQty] = useState("");
-  const [unitPrice, setUnitPrice] = useState("");
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [consumeStock, setConsumeStock] = useState(true);
+  const [lines, setLines] = useState<DraftLine[]>([emptyLine()]);
+  const [date, setDate] = useState(todayInputValue());
+  const [paidAmount, setPaidAmount] = useState("");
+  const [paymentDate, setPaymentDate] = useState(todayInputValue());
+  const [paymentMethod, setPaymentMethod] = useState("cash");
+  const [consumeStock, setConsumeStock] = useState(false);
+  const [invoiced, setInvoiced] = useState(true);
   const [msg, setMsg] = useState("");
+  const [msgError, setMsgError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingOpeningId, setEditingOpeningId] = useState<string | null>(null);
+  const [openingAmount, setOpeningAmount] = useState("");
+  const [openingNote, setOpeningNote] = useState("");
+  const [openingPaidAmount, setOpeningPaidAmount] = useState("");
+  const [openingPayMethod, setOpeningPayMethod] = useState("cash");
+  const [openingPayDate, setOpeningPayDate] = useState(todayInputValue());
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const [paySaleId, setPaySaleId] = useState("");
+  const [payDate, setPayDate] = useState(todayInputValue());
+  const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState("cash");
+  const [payBusy, setPayBusy] = useState(false);
+  const [partyPrices, setPartyPrices] = useState<Record<string, number>>({});
+
+  const stores = useMemo(
+    () => parties.filter((p) => p.type === "store"),
+    [parties]
+  );
+  const wholesales = useMemo(
+    () => parties.filter((p) => p.type === "wholesale"),
+    [parties]
+  );
+  const wholesaleTeos = useMemo(
+    () => parties.filter((p) => p.type === "wholesale_teo"),
+    [parties]
+  );
+
+  const draftTotal = useMemo(() => {
+    let net = 0;
+    let gross = 0;
+    for (const l of lines) {
+      const qty = Number(l.qty);
+      if (!(l.productId && qty > 0)) continue;
+      const p = products.find((x) => x._id === l.productId);
+      const price =
+        l.unitPrice !== "" && !Number.isNaN(Number(l.unitPrice))
+          ? Number(l.unitPrice)
+          : partyPrices[l.productId] != null
+            ? partyPrices[l.productId]
+            : (p?.defaultSalePrice ?? 0);
+      const vat = invoiced
+        ? p?.vatRate === 0 || p?.vatRate === 0.24
+          ? p.vatRate
+          : 0.13
+        : 0;
+      const lineNet = roundMoney(qty * price);
+      net += lineNet;
+      gross += invoiced ? grossFromNet(lineNet, vat) : lineNet;
+    }
+    return {
+      net: roundMoney(net),
+      gross: roundMoney(gross),
+    };
+  }, [lines, products, invoiced, partyPrices]);
+
+  const openSales = useMemo(
+    () =>
+      sales
+        .map((s) => {
+          const paid = roundMoney(s.paidAmount ?? 0);
+          const remaining = roundMoney(s.totalRevenue - paid);
+          return { ...s, paid, remaining };
+        })
+        .filter((s) => s.remaining > 0.0001),
+    [sales]
+  );
+
+  const selectedPay = useMemo(
+    () => openSales.find((s) => s._id === paySaleId) ?? null,
+    [openSales, paySaleId]
+  );
 
   async function load() {
-    const [storesRes, productsRes, salesRes] = await Promise.all([
-      fetch("/api/parties?type=store").then((r) => r.json()),
+    const [partiesRes, productsRes, salesRes] = await Promise.all([
+      fetch("/api/parties?type=store,wholesale,wholesale_teo").then((r) =>
+        r.json()
+      ),
       fetch("/api/products").then((r) => r.json()),
       fetch("/api/sales").then((r) => r.json()),
     ]);
-    setStores(storesRes);
+    setParties(Array.isArray(partiesRes) ? partiesRes : []);
     setProducts(productsRes.products ?? []);
-    setSales(salesRes);
+    setSales(Array.isArray(salesRes) ? salesRes : []);
   }
 
   useEffect(() => {
     load();
   }, []);
 
+  useEffect(() => {
+    if (!partyId) {
+      setPartyPrices({});
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/price-list?partyId=${encodeURIComponent(partyId)}`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (cancelled) return;
+        const map =
+          json && typeof json.prices === "object" && json.prices
+            ? (json.prices as Record<string, number>)
+            : {};
+        setPartyPrices(map);
+        setLines((rows) =>
+          rows.map((row) => {
+            if (!row.productId) return row;
+            const remembered = map[row.productId];
+            if (remembered == null) return row;
+            return { ...row, unitPrice: String(remembered) };
+          })
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setPartyPrices({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [partyId]);
+
+  useRegisterShare(
+    sales.length
+      ? {
+          title: "Smyrni — Günlük satışlar",
+          text: [
+            "*Smyrni — Günlük satışlar*",
+            `Tarih: ${new Date().toLocaleDateString("tr-TR")}`,
+            "",
+            ...sales.slice(0, 30).map((s) => {
+              const paid = roundMoney(s.paidAmount ?? 0);
+              const rem = roundMoney(s.totalRevenue - paid);
+              return `${formatDateTr(s.date)} · ${salePartyName(s)} · brüt ${formatEur(s.totalRevenue)} · kalan ${formatEur(rem)}`;
+            }),
+            sales.length > 30 ? "…" : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        }
+      : null
+  );
+
+  function priceForProduct(productId: string): string {
+    if (partyPrices[productId] != null) {
+      return String(partyPrices[productId]);
+    }
+    const p = products.find((x) => x._id === productId);
+    return p?.defaultSalePrice != null ? String(p.defaultSalePrice) : "";
+  }
+
+  function updateLine(idx: number, patch: Partial<DraftLine>) {
+    setLines((rows) =>
+      rows.map((r, i) => (i === idx ? { ...r, ...patch } : r))
+    );
+  }
+
+  function resetForm() {
+    setEditingId(null);
+    setEditingOpeningId(null);
+    setOpeningAmount("");
+    setOpeningNote("");
+    setOpeningPaidAmount("");
+    setOpeningPayMethod("cash");
+    setOpeningPayDate(date);
+    setLines([emptyLine()]);
+    setPaidAmount("");
+    setPaymentDate(date);
+    setConsumeStock(false);
+    setInvoiced(true);
+  }
+
+  function startEdit(s: Sale) {
+    if (s.isOpening) {
+      setEditingId(null);
+      setEditingOpeningId(s._id);
+      setPartyId(salePartyId(s));
+      setDate(toDateInputValue(s.date));
+      setOpeningAmount(String(s.totalRevenue ?? 0));
+      setOpeningNote((s.note || "").trim());
+      setOpeningPaidAmount(String(s.paidAmount ?? 0));
+      setOpeningPayMethod(s.lastPayment?.method === "bank" ? "bank" : "cash");
+      setOpeningPayDate(
+        s.lastPayment?.date
+          ? toDateInputValue(s.lastPayment.date)
+          : toDateInputValue(s.date)
+      );
+      setLines([emptyLine()]);
+      setMsg("");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    setEditingOpeningId(null);
+    setOpeningAmount("");
+    setOpeningNote("");
+    setEditingId(s._id);
+    setPartyId(salePartyId(s));
+    setDate(toDateInputValue(s.date));
+    setPaymentDate(toDateInputValue(s.date));
+    setPaidAmount("");
+    setConsumeStock(false);
+    setInvoiced(saleIsInvoiced(s));
+    setPaymentMethod(s.lastPayment?.method === "bank" ? "bank" : "cash");
+    setPaymentDate(
+      s.lastPayment?.date
+        ? toDateInputValue(s.lastPayment.date)
+        : toDateInputValue(s.date)
+    );
+    setPaidAmount(
+      (s.paidAmount ?? 0) > 0 ? String(s.paidAmount) : ""
+    );
+    setLines(
+      s.lines?.length
+        ? s.lines.map((l) => ({
+            productId: lineProductId(l),
+            qty: String(l.qty),
+            unitPrice: String(l.unitPrice ?? ""),
+          }))
+        : [emptyLine()]
+    );
+    setMsg("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function removeSale(s: Sale) {
+    if (
+      !window.confirm(
+        `${formatDateTr(s.date)} · ${salePartyName(s)} ${
+          s.isOpening ? "açılış alacağı" : "satışı"
+        } silinsin mi?${
+          (s.paidAmount ?? 0) > 0 ? " Tahsilatlar da silinir." : ""
+        }`
+      )
+    ) {
+      return;
+    }
+    setBusyId(s._id);
+    const res = s.isOpening
+      ? await fetch(`/api/receivables/opening/${s._id}`, { method: "DELETE" })
+      : await fetch(`/api/sales/${s._id}`, { method: "DELETE" });
+    setBusyId(null);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setMsgError(true);
+      setMsg(typeof data.error === "string" ? data.error : "Silinemedi");
+      return;
+    }
+    if (editingId === s._id || editingOpeningId === s._id) resetForm();
+    if (paySaleId === s._id) setPaySaleId("");
+    setMsgError(false);
+    setMsg(s.isOpening ? "Açılış alacağı silindi" : "Satış silindi");
+    load();
+  }
+
+  async function submitOpeningEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingOpeningId) return;
+    const amt = Number(openingAmount);
+    if (!partyId || !(amt > 0)) {
+      setMsgError(true);
+      setMsg("Müşteri ve tutar zorunlu");
+      return;
+    }
+    setBusy(true);
+    const paid = Math.max(0, Number(openingPaidAmount) || 0);
+    const res = await fetch(`/api/receivables/opening/${editingOpeningId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        partyId,
+        date: dateInputToIso(date),
+        amount: amt,
+        note: openingNote.trim() || undefined,
+        paidAmount: paid,
+        paymentMethod: paid > 0 ? openingPayMethod : undefined,
+        paymentDate: paid > 0 ? dateInputToIso(openingPayDate) : undefined,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg(typeof data.error === "string" ? data.error : "Güncellenemedi");
+      return;
+    }
+    setMsgError(false);
+    setMsg(`Açılış alacağı güncellendi — ${formatEur(amt)}`);
+    resetForm();
+    load();
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const payloadLines = lines
+      .filter((l) => l.productId && Number(l.qty) > 0)
+      .map((l) => ({
+        productId: l.productId,
+        qty: Number(l.qty),
+        unitPrice: l.unitPrice === "" ? undefined : Number(l.unitPrice),
+      }));
+
+    if (payloadLines.length === 0) {
+      setMsgError(true);
+      setMsg("En az bir ürün + miktar gir");
+      return;
+    }
+
+    setBusy(true);
+
+    if (editingId) {
+      const res = await fetch(`/api/sales/${editingId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          partyId,
+          date: dateInputToIso(date),
+          lines: payloadLines,
+          invoiced,
+          ...(Number(paidAmount) > 0
+            ? {
+                paymentMethod,
+                paymentDate: dateInputToIso(paymentDate),
+              }
+            : {}),
+        }),
+      });
+      const data = await res.json();
+      setBusy(false);
+      if (!res.ok) {
+        setMsgError(true);
+        setMsg(
+          typeof data.error === "string" ? data.error : "Güncellenemedi"
+        );
+        return;
+      }
+      setMsgError(false);
+      setMsg(
+        `Güncellendi — ${invoiced ? "brüt" : "faturasız"} ${formatEur(data.totalRevenue ?? 0)}`
+      );
+      setPartyPrices((prev) => {
+        const next = { ...prev };
+        for (const l of payloadLines) {
+          if (l.unitPrice != null) next[l.productId] = l.unitPrice;
+        }
+        return next;
+      });
+      resetForm();
+      load();
+      return;
+    }
+
+    const paid = Math.max(0, Number(paidAmount) || 0);
     const res = await fetch("/api/sales", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         partyId,
-        date: new Date(date).toISOString(),
+        date: dateInputToIso(date),
         consumeStock,
-        lines: [
-          {
-            productId,
-            qty: Number(qty),
-            unitPrice: unitPrice ? Number(unitPrice) : undefined,
-          },
-        ],
+        invoiced,
+        paidAmount: paid,
+        paymentDate: paid > 0 ? dateInputToIso(paymentDate) : undefined,
+        paymentMethod: paid > 0 ? paymentMethod : undefined,
+        lines: payloadLines,
       }),
     });
     const data = await res.json();
+    setBusy(false);
     if (!res.ok) {
+      setMsgError(true);
       setMsg(typeof data.error === "string" ? data.error : "Kayıt başarısız");
       return;
     }
+    setMsgError(false);
     setMsg(
-      `Kaydedildi — ciro ${formatEur(data.totalRevenue)}, maliyet ${formatEur(data.totalCogs)}`
+      `Kaydedildi — ${payloadLines.length} ürün · ${invoiced ? "brüt" : "faturasız"} ${formatEur(data.totalRevenue)}`
     );
-    setQty("");
-    setUnitPrice("");
+    setPartyPrices((prev) => {
+      const next = { ...prev };
+      for (const l of payloadLines) {
+        if (l.unitPrice != null) next[l.productId] = l.unitPrice;
+      }
+      return next;
+    });
+    resetForm();
+    load();
+  }
+
+  async function submitPayment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!paySaleId || !selectedPay) {
+      setMsgError(true);
+      setMsg("Tahsilat için satış seç");
+      return;
+    }
+    const amount = Number(payAmount);
+    if (!(amount > 0)) {
+      setMsgError(true);
+      setMsg("Tahsilat tutarı zorunlu");
+      return;
+    }
+    if (amount > selectedPay.remaining + 0.0001) {
+      setMsgError(true);
+      setMsg(
+        `Kalan alacaktan fazla olamaz (${formatEur(selectedPay.remaining)})`
+      );
+      return;
+    }
+    setPayBusy(true);
+    const res = await fetch(`/api/sales/${paySaleId}/payments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amount,
+        date: dateInputToIso(payDate),
+        method: payMethod,
+      }),
+    });
+    const data = await res.json();
+    setPayBusy(false);
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg(
+        typeof data.error === "string" ? data.error : "Tahsilat kaydedilemedi"
+      );
+      return;
+    }
+    setMsgError(false);
+    setMsg("Tahsilat kaydedildi");
+    setPayAmount("");
+    const updated = data.sale as Sale | undefined;
+    if (
+      updated &&
+      roundMoney(updated.totalRevenue - (updated.paidAmount ?? 0)) <= 0.0001
+    ) {
+      setPaySaleId("");
+    }
     load();
   }
 
   return (
     <div>
       <PageHeader
-        title="Günlük tepsi"
-        description="Şube sevkiyatı. Reçete varsa stok düşer; COGS = son alım × BOM."
+        title="Günlük satışlar"
+        description="Şube / toptan satış. Müşteriye özel son fiyat hatırlanır. Faturalıysa birim net + KDV (brüt); faturasızda KDV eklenmez."
       />
-      {msg ? <p className="mb-3 text-sm text-(--accent)">{msg}</p> : null}
+      {msg ? (
+        <p
+          className={`mb-3 text-sm ${msgError ? "text-red-700" : "text-(--accent)"}`}
+        >
+          {msg}
+        </p>
+      ) : null}
 
       <Panel className="mb-4">
-        <form onSubmit={submit} className="grid gap-3 md:grid-cols-2">
-          <Field label="Tarih">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-medium">
+            {editingOpeningId
+              ? "Açılış alacağı düzenle"
+              : editingId
+                ? "Satış düzenle"
+                : "Yeni sevkiyat"}
+          </h3>
+          {editingId || editingOpeningId ? (
+            <button type="button" className={btnGhost} onClick={resetForm}>
+              İptal
+            </button>
+          ) : null}
+        </div>
+
+        {editingOpeningId ? (
+          <form onSubmit={submitOpeningEdit} className="space-y-3">
+            <div className="grid gap-3 md:grid-cols-2">
+              <Field label="Tarih">
+                <input
+                  className={inputClass}
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Şube / toptan">
+                <select
+                  className={inputClass}
+                  value={partyId}
+                  onChange={(e) => setPartyId(e.target.value)}
+                  required
+                >
+                  <option value="">Seç</option>
+                  {stores.length > 0 ? (
+                    <optgroup label="Şubeler">
+                      {stores.map((s) => (
+                        <option key={s._id} value={s._id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null}
+                  {wholesales.length > 0 ? (
+                    <optgroup label="Toptan müşteriler">
+                      {wholesales.map((s) => (
+                        <option key={s._id} value={s._id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null}
+                  {wholesaleTeos.length > 0 ? (
+                    <optgroup label="Toptan TEO">
+                      {wholesaleTeos.map((s) => (
+                        <option key={s._id} value={s._id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null}
+                </select>
+              </Field>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              <Field label="Tutar (EUR)">
+                <input
+                  className={inputClass}
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={openingAmount}
+                  onChange={(e) => setOpeningAmount(e.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Not">
+                <input
+                  className={inputClass}
+                  value={openingNote}
+                  onChange={(e) => setOpeningNote(e.target.value)}
+                  placeholder="Açılış alacağı"
+                />
+              </Field>
+            </div>
+            <div className="grid gap-3 md:grid-cols-3">
+              <Field label="Peşin tahsilat">
+                <input
+                  className={inputClass}
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={openingPaidAmount}
+                  onChange={(e) => setOpeningPaidAmount(e.target.value)}
+                />
+              </Field>
+              <Field label="Tahsilat yöntemi">
+                <select
+                  className={inputClass}
+                  value={openingPayMethod}
+                  onChange={(e) => setOpeningPayMethod(e.target.value)}
+                  disabled={!(Number(openingPaidAmount) > 0)}
+                >
+                  <option value="cash">Nakit</option>
+                  <option value="bank">Banka</option>
+                </select>
+              </Field>
+              <Field label="Tahsilat tarihi">
+                <input
+                  className={inputClass}
+                  type="date"
+                  value={openingPayDate}
+                  onChange={(e) => setOpeningPayDate(e.target.value)}
+                  disabled={!(Number(openingPaidAmount) > 0)}
+                />
+              </Field>
+            </div>
+            <p className="text-sm text-(--muted)">
+              Açılış alacağı ciroya yazılmaz. Nakit/banka burada düzeltilebilir.
+            </p>
+            <button className={btnPrimary} type="submit" disabled={busy}>
+              {busy ? "Kaydediliyor…" : "Açılış alacağını güncelle"}
+            </button>
+          </form>
+        ) : (
+        <form onSubmit={submit} className="space-y-3">
+          <div className="grid gap-3 md:grid-cols-2">
+            <Field label="Tarih">
+              <input
+                className={inputClass}
+                type="date"
+                value={date}
+                onChange={(e) => {
+                  setDate(e.target.value);
+                  setPaymentDate(e.target.value);
+                }}
+                required
+              />
+            </Field>
+            <Field label="Şube / toptan">
+              <select
+                className={inputClass}
+                value={partyId}
+                onChange={(e) => setPartyId(e.target.value)}
+                required
+              >
+                <option value="">Seç</option>
+                {stores.length > 0 ? (
+                  <optgroup label="Şubeler">
+                    {stores.map((s) => (
+                      <option key={s._id} value={s._id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+                {wholesales.length > 0 ? (
+                  <optgroup label="Toptan müşteriler">
+                    {wholesales.map((s) => (
+                      <option key={s._id} value={s._id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+                {wholesaleTeos.length > 0 ? (
+                  <optgroup label="Toptan TEO">
+                    {wholesaleTeos.map((s) => (
+                      <option key={s._id} value={s._id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+              </select>
+            </Field>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium">Ürünler</span>
+              <button
+                type="button"
+                className={btnGhost}
+                onClick={() => setLines((rows) => [...rows, emptyLine()])}
+              >
+                + Ürün ekle
+              </button>
+            </div>
+
+            {lines.map((line, idx) => (
+              <div
+                key={idx}
+                className="grid gap-2 md:grid-cols-[1fr_6rem_8rem_auto] md:items-end"
+              >
+                <Field label={idx === 0 ? "Ürün" : " "}>
+                  <select
+                    className={inputClass}
+                    value={line.productId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      updateLine(idx, {
+                        productId: id,
+                        unitPrice: id ? priceForProduct(id) : "",
+                      });
+                    }}
+                    required={idx === 0}
+                  >
+                    <option value="">Seç</option>
+                    {products.map((p) => (
+                      <option key={p._id} value={p._id}>
+                        {p.name} ({p.unit})
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label={idx === 0 ? "Miktar" : " "}>
+                  <input
+                    className={inputClass}
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={line.qty}
+                    onChange={(e) => updateLine(idx, { qty: e.target.value })}
+                    required={Boolean(line.productId)}
+                  />
+                </Field>
+                <Field
+                  label={
+                    idx === 0
+                      ? partyId && Object.keys(partyPrices).length
+                        ? "Net birim (müşteri fiyatı)"
+                        : "Net birim (EUR)"
+                      : " "
+                  }
+                >
+                  <input
+                    className={inputClass}
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={line.unitPrice}
+                    onChange={(e) =>
+                      updateLine(idx, { unitPrice: e.target.value })
+                    }
+                    placeholder="opsiyonel"
+                  />
+                </Field>
+                <button
+                  type="button"
+                  className={`${btnGhost} mb-0.5`}
+                  disabled={lines.length <= 1}
+                  onClick={() =>
+                    setLines((rows) =>
+                      rows.length <= 1
+                        ? rows
+                        : rows.filter((_, i) => i !== idx)
+                    )
+                  }
+                >
+                  Sil
+                </button>
+              </div>
+            ))}
+
+            {draftTotal.gross > 0 ? (
+              <p className="text-sm text-(--muted)">
+                {invoiced ? (
+                  <>
+                    Tahmini net:{" "}
+                    <span className="font-medium text-(--ink)">
+                      {formatEur(draftTotal.net)}
+                    </span>
+                    <span className="mx-2">·</span>
+                    Brüt (KDV dahil):{" "}
+                    <span className="font-medium text-(--ink)">
+                      {formatEur(draftTotal.gross)}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    Faturasız tutar:{" "}
+                    <span className="font-medium text-(--ink)">
+                      {formatEur(draftTotal.gross)}
+                    </span>
+                    <span className="ml-2 text-xs">(KDV yok)</span>
+                  </>
+                )}
+              </p>
+            ) : null}
+          </div>
+
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={!invoiced}
+              onChange={(e) => setInvoiced(!e.target.checked)}
+            />
+            Faturasız — KDV ekleme
+          </label>
+
+          {!editingId ? (
+            <>
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                <Field label="Tahsilat (şimdi)">
+                  <input
+                    className={inputClass}
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={paidAmount}
+                    onChange={(e) => setPaidAmount(e.target.value)}
+                    placeholder="0 = borç"
+                  />
+                </Field>
+                <Field label="Tahsilat tarihi">
+                  <input
+                    className={inputClass}
+                    type="date"
+                    value={paymentDate}
+                    onChange={(e) => setPaymentDate(e.target.value)}
+                    disabled={!paidAmount || Number(paidAmount) <= 0}
+                  />
+                </Field>
+                <Field label="Tahsilat yöntemi">
+                  <select
+                    className={inputClass}
+                    value={paymentMethod}
+                    onChange={(e) => setPaymentMethod(e.target.value)}
+                    disabled={!paidAmount || Number(paidAmount) <= 0}
+                  >
+                    <option value="cash">Nakit</option>
+                    <option value="bank">Banka</option>
+                  </select>
+                </Field>
+              </div>
+
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={consumeStock}
+                  onChange={(e) => setConsumeStock(e.target.checked)}
+                />
+                Reçeteden stok düş
+              </label>
+            </>
+          ) : (
+            <>
+              {Number(paidAmount) > 0 ? (
+                <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                  <Field label="Kayıtlı tahsilat">
+                    <input
+                      className={inputClass}
+                      value={formatEur(Number(paidAmount) || 0)}
+                      disabled
+                    />
+                  </Field>
+                  <Field label="Tahsilat yöntemi">
+                    <select
+                      className={inputClass}
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value)}
+                    >
+                      <option value="cash">Nakit</option>
+                      <option value="bank">Banka</option>
+                    </select>
+                  </Field>
+                  <Field label="Tahsilat tarihi">
+                    <input
+                      className={inputClass}
+                      type="date"
+                      value={paymentDate}
+                      onChange={(e) => setPaymentDate(e.target.value)}
+                    />
+                  </Field>
+                </div>
+              ) : (
+                <p className="text-sm text-(--muted)">
+                  Bu satışta peşin tahsilat yok. Yeni tahsilat için alttaki paneli
+                  kullan.
+                </p>
+              )}
+              <p className="text-sm text-(--muted)">
+                Stok düşümü düzenlemede yeniden uygulanmaz.
+              </p>
+            </>
+          )}
+
+          <button className={btnPrimary} type="submit" disabled={busy}>
+            {busy
+              ? "Kaydediliyor…"
+              : editingId
+                ? "Satışı güncelle"
+                : "Sevkiyatı kaydet"}
+          </button>
+        </form>
+        )}
+      </Panel>
+
+      <Panel className="mb-4">
+        <h3 className="mb-3 font-medium">Tahsilat</h3>
+        <form
+          onSubmit={submitPayment}
+          className="grid gap-3 md:grid-cols-2 lg:grid-cols-4"
+        >
+          <Field label="Satış (açık alacak)">
+            <select
+              className={inputClass}
+              value={paySaleId}
+              onChange={(e) => {
+                setPaySaleId(e.target.value);
+                const s = openSales.find((x) => x._id === e.target.value);
+                if (s) setPayAmount(String(s.remaining));
+              }}
+            >
+              <option value="">Seç</option>
+              {openSales.map((s) => (
+                <option key={s._id} value={s._id}>
+                  {formatDateTr(s.date)} · {salePartyName(s)} · kalan{" "}
+                  {formatEur(s.remaining)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Tahsilat tarihi">
             <input
               className={inputClass}
               type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
+              value={payDate}
+              onChange={(e) => setPayDate(e.target.value)}
               required
             />
           </Field>
-          <Field label="Şube">
-            <select
-              className={inputClass}
-              value={partyId}
-              onChange={(e) => setPartyId(e.target.value)}
-              required
-            >
-              <option value="">Seç</option>
-              {stores.map((s) => (
-                <option key={s._id} value={s._id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Ürün">
-            <select
-              className={inputClass}
-              value={productId}
-              onChange={(e) => {
-                setProductId(e.target.value);
-                const p = products.find((x) => x._id === e.target.value);
-                if (p?.defaultSalePrice)
-                  setUnitPrice(String(p.defaultSalePrice));
-              }}
-              required
-            >
-              <option value="">Seç</option>
-              {products.map((p) => (
-                <option key={p._id} value={p._id}>
-                  {p.name} ({p.unit})
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Tepsi / miktar">
+          <Field
+            label={
+              selectedPay
+                ? `Tutar (kalan ${formatEur(selectedPay.remaining)})`
+                : "Tutar"
+            }
+          >
             <input
               className={inputClass}
               type="number"
               step="any"
-              value={qty}
-              onChange={(e) => setQty(e.target.value)}
+              min="0"
+              max={selectedPay?.remaining || undefined}
+              value={payAmount}
+              onChange={(e) => setPayAmount(e.target.value)}
               required
             />
           </Field>
-          <Field label="Birim satış fiyatı (EUR, opsiyonel)">
-            <input
+          <Field label="Yöntem">
+            <select
               className={inputClass}
-              type="number"
-              step="any"
-              value={unitPrice}
-              onChange={(e) => setUnitPrice(e.target.value)}
-            />
+              value={payMethod}
+              onChange={(e) => setPayMethod(e.target.value)}
+            >
+              <option value="cash">Nakit</option>
+              <option value="bank">Banka</option>
+            </select>
           </Field>
-          <label className="flex items-end gap-2 pb-2 text-sm">
-            <input
-              type="checkbox"
-              checked={consumeStock}
-              onChange={(e) => setConsumeStock(e.target.checked)}
-            />
-            Reçeteden stok düş
-          </label>
-          <div className="md:col-span-2">
-            <button className={btnPrimary} type="submit">
-              Sevkiyatı kaydet
+          <div className="lg:col-span-4">
+            <button className={btnPrimary} type="submit" disabled={payBusy}>
+              {payBusy ? "Kaydediliyor…" : "Tahsilatı kaydet"}
             </button>
           </div>
         </form>
       </Panel>
 
       <Panel className="overflow-x-auto">
-        <table className="w-full min-w-140 text-left text-sm">
+        <table className="w-full min-w-160 text-left text-sm">
           <thead className="text-(--muted)">
             <tr>
               <th className="pb-2">Tarih</th>
-              <th className="pb-2">Şube</th>
+              <th className="pb-2">Müşteri</th>
+              <th className="pb-2">Ürünler</th>
               <th className="pb-2">Ciro</th>
-              <th className="pb-2">COGS</th>
-              <th className="pb-2">Marj</th>
+              <th className="pb-2">Fatura</th>
+              <th className="pb-2">Tahsilat</th>
+              <th className="pb-2">Kalan</th>
+              <th className="pb-2">Tahsilat tarihi</th>
+              <th className="pb-2">Yöntem</th>
+              <th className="pb-2 w-28" />
             </tr>
           </thead>
           <tbody>
-            {sales.map((s) => (
-              <tr key={s._id} className="border-t border-(--line)">
-                <td className="py-2">
-                  {new Date(s.date).toLocaleDateString("tr-TR")}
-                </td>
-                <td className="py-2">{s.partyId?.name ?? "—"}</td>
-                <td className="py-2">{formatEur(s.totalRevenue)}</td>
-                <td className="py-2">{formatEur(s.totalCogs)}</td>
-                <td className="py-2">
-                  {formatEur(s.totalRevenue - s.totalCogs)}
-                </td>
-              </tr>
-            ))}
+            {sales.map((s) => {
+              const t = salePartyType(s);
+              const tag = t ? TYPE_LABEL[t] : null;
+              const paid = roundMoney(s.paidAmount ?? 0);
+              const remaining = roundMoney(s.totalRevenue - paid);
+              const method = s.lastPayment?.method;
+              const lineLabel = s.isOpening
+                ? "Açılış alacağı"
+                : s.lines?.length
+                  ? s.lines
+                      .map((l) => `${lineProductName(l)} × ${l.qty}`)
+                      .join(" · ")
+                  : "—";
+              return (
+                <tr key={s._id} className="border-t border-(--line)">
+                  <td className="py-2">{formatDateTr(s.date)}</td>
+                  <td className="py-2">
+                    {salePartyName(s)}
+                    {tag ? (
+                      <span className="ml-1.5 text-xs text-(--muted)">
+                        ({tag})
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="py-2 text-(--muted)">{lineLabel}</td>
+                  <td className="py-2">{formatEur(s.totalRevenue)}</td>
+                  <td className="py-2 text-(--muted)">
+                    {s.isOpening
+                      ? "Açılış"
+                      : saleIsInvoiced(s)
+                        ? "Faturalı"
+                        : "Faturasız"}
+                  </td>
+                  <td className="py-2">{formatEur(paid)}</td>
+                  <td className="py-2">{formatEur(remaining)}</td>
+                  <td className="py-2">
+                    {s.lastPayment?.date
+                      ? formatDateTr(s.lastPayment.date)
+                      : "—"}
+                  </td>
+                  <td className="py-2">
+                    {method ? (METHOD_LABEL[method] ?? method) : "—"}
+                  </td>
+                  <td className="py-2">
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        className={`${btnGhost} px-2 py-1 text-xs`}
+                        disabled={busyId === s._id}
+                        onClick={() => startEdit(s)}
+                      >
+                        Düzenle
+                      </button>
+                      <button
+                        type="button"
+                        className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                        disabled={busyId === s._id}
+                        onClick={() => removeSale(s)}
+                      >
+                        Sil
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </Panel>

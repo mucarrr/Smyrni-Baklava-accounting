@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
-import { Product } from "@/lib/models/Product";
-import { Sale, PriceList } from "@/lib/models/Sale";
-import { applyStockMovement, unitCostForProduct } from "@/lib/stock";
+import { Sale } from "@/lib/models/Sale";
+import { Payment } from "@/lib/models/Payment";
+import { applyStockMovement } from "@/lib/stock";
 import { Recipe } from "@/lib/models/Product";
+import { buildSaleLines, rememberPartyPrices } from "@/lib/sales";
 import { roundMoney } from "@/lib/vat";
 
 const lineSchema = z.object({
@@ -19,8 +20,19 @@ const schema = z.object({
   date: z.string().min(1),
   note: z.string().optional(),
   lines: z.array(lineSchema).min(1),
-  consumeStock: z.boolean().optional().default(true),
+  /** false = faturasız, KDV eklenmez */
+  invoiced: z.boolean().optional().default(true),
+  consumeStock: z.boolean().optional().default(false),
+  paidAmount: z.number().min(0).optional(),
+  paymentDate: z.string().min(1).optional(),
+  paymentMethod: z.enum(["cash", "bank"]).optional(),
 });
+
+function toUtcNoon(dateStr: string) {
+  return new Date(
+    dateStr.includes("T") ? dateStr : `${dateStr}T12:00:00.000Z`
+  );
+}
 
 export async function GET(req: Request) {
   const { error } = await requireSession();
@@ -39,10 +51,40 @@ export async function GET(req: Request) {
 
   const items = await Sale.find(filter)
     .sort({ date: -1 })
-    .limit(100)
+    .limit(300)
     .populate("partyId", "name type")
+    .populate("lines.productId", "name unit")
     .lean();
-  return NextResponse.json(items);
+
+  const ids = items.map((s) => s._id);
+  const payments = await Payment.find({
+    saleId: { $in: ids },
+    direction: "receive",
+  })
+    .sort({ date: -1, createdAt: -1 })
+    .lean();
+
+  const lastBySale = new Map<string, (typeof payments)[number]>();
+  for (const p of payments) {
+    const key = String(p.saleId);
+    if (!lastBySale.has(key)) lastBySale.set(key, p);
+  }
+
+  const enriched = items.map((s) => {
+    const last = lastBySale.get(String(s._id));
+    return {
+      ...s,
+      lastPayment: last
+        ? {
+            date: last.date,
+            amount: last.amount,
+            method: last.method,
+          }
+        : null,
+    };
+  });
+
+  return NextResponse.json(enriched);
 }
 
 export async function POST(req: Request) {
@@ -55,51 +97,52 @@ export async function POST(req: Request) {
   }
 
   const data = parsed.data;
-  const date = new Date(data.date);
+  const date = toUtcNoon(data.date);
 
   try {
     await connectDb();
-    const lines = [];
-    let totalRevenue = 0;
-    let totalCogs = 0;
-
-    for (const line of data.lines) {
-      const product = await Product.findById(line.productId);
-      if (!product) throw new Error("Ürün bulunamadı");
-
-      const priceRow = await PriceList.findOne({
-        partyId: data.partyId,
-        productId: line.productId,
-      }).lean();
-
-      const unitPrice =
-        line.unitPrice ??
-        priceRow?.unitPrice ??
-        product.defaultSalePrice ??
-        0;
-
-      const unitCost = await unitCostForProduct(line.productId);
-      lines.push({
-        productId: line.productId,
-        qty: line.qty,
-        unitPrice,
-        unitCost,
-      });
-      totalRevenue += line.qty * unitPrice;
-      totalCogs += line.qty * unitCost;
+    const built = await buildSaleLines(data.partyId, data.lines, {
+      invoiced: data.invoiced,
+    });
+    const paid = roundMoney(data.paidAmount ?? 0);
+    if (paid > built.totalGross + 0.0001) {
+      throw new Error("Tahsilat tutarı cirodan büyük olamaz");
     }
 
     const sale = await Sale.create({
       partyId: data.partyId,
       date,
-      lines,
-      totalRevenue: roundMoney(totalRevenue),
-      totalCogs: roundMoney(totalCogs),
+      lines: built.lines,
+      totalRevenue: built.totalGross,
+      totalNet: built.totalNet,
+      totalCogs: built.totalCogs,
+      invoiced: built.invoiced,
+      paidAmount: paid,
       note: data.note ?? "",
     });
 
+    await rememberPartyPrices(
+      data.partyId,
+      built.lines.map((l) => ({
+        productId: String(l.productId),
+        unitPrice: l.unitPrice,
+      }))
+    );
+
+    if (paid > 0) {
+      await Payment.create({
+        partyId: data.partyId,
+        direction: "receive",
+        amount: paid,
+        method: data.paymentMethod ?? "cash",
+        date: data.paymentDate ? toUtcNoon(data.paymentDate) : date,
+        saleId: sale._id,
+        note: "Satış tahsilatı",
+      });
+    }
+
     if (data.consumeStock) {
-      for (const line of lines) {
+      for (const line of built.lines) {
         const recipe = await Recipe.findOne({ productId: line.productId });
         if (!recipe) continue;
         const waste = 1 + (recipe.wastePercent ?? 0) / 100;
@@ -111,7 +154,7 @@ export async function POST(req: Request) {
             date,
             partyId: data.partyId,
             saleId: sale._id,
-            note: "Tepsi sevkiyat tüketimi",
+            note: "Satış stok tüketimi",
           });
         }
       }

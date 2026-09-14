@@ -30,11 +30,16 @@ export async function GET(req: Request) {
   await connectDb();
   const filter: Record<string, unknown> = {};
   if (materialId) filter.materialId = materialId;
-  if (type) filter.type = type;
+  if (type) {
+    const types = type.split(",").map((t) => t.trim()).filter(Boolean);
+    filter.type = types.length > 1 ? { $in: types } : types[0];
+  }
   const items = await StockMovement.find(filter)
     .sort({ date: -1, createdAt: -1 })
     .limit(Math.min(limit, 500))
     .populate("materialId", "name unit code")
+    .populate("partyId", "name")
+    .populate("purchaseId", "invoiceNo totalGross paidAmount")
     .lean();
 
   return NextResponse.json(items);

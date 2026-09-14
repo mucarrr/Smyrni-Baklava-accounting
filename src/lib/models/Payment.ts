@@ -2,7 +2,7 @@ import { Schema, models, model, Types } from "mongoose";
 
 const PaymentSchema = new Schema(
   {
-    partyId: { type: Types.ObjectId, ref: "Party", required: true },
+    partyId: { type: Types.ObjectId, ref: "Party" },
     /** pay = biz ödüyoruz, receive = tahsilat */
     direction: { type: String, enum: ["pay", "receive"], required: true },
     amount: { type: Number, required: true, min: 0 },
@@ -11,28 +11,67 @@ const PaymentSchema = new Schema(
     note: { type: String, default: "" },
     purchaseId: { type: Types.ObjectId, ref: "Purchase" },
     saleId: { type: Types.ObjectId, ref: "Sale" },
+    expenseId: { type: Types.ObjectId, ref: "Expense", index: true },
   },
   { timestamps: true }
 );
 
 PaymentSchema.index({ partyId: 1, date: -1 });
 
+if (process.env.NODE_ENV === "development" && models.Payment) {
+  delete models.Payment;
+}
+
 export const Payment = models.Payment || model("Payment", PaymentSchema);
+
+export const EXPENSE_KINDS = ["isletme", "urun"] as const;
+export const EXPENSE_METHODS = ["cash", "bank"] as const;
+export const EXPENSE_CATEGORIES = [
+  "kira",
+  "maaş",
+  "elektrik",
+  "su",
+  "doğalgaz",
+  "internet",
+  "telefon",
+  "sigorta",
+  "bakım",
+  "temizlik",
+  "muhasebe",
+  "vergi",
+  "EXTRA",
+  "EFKA",
+  "diğer",
+] as const;
 
 const ExpenseSchema = new Schema(
   {
-    kind: { type: String, enum: ["isletme", "urun"], default: "isletme" },
+    kind: { type: String, enum: EXPENSE_KINDS, default: "isletme" },
     category: { type: String, required: true },
     description: { type: String, default: "" },
     amountNet: { type: Number, required: true },
     vatRate: { type: Number, enum: [0, 0.13, 0.24], default: 0 },
     date: { type: Date, required: true },
-    method: { type: String, enum: ["cash", "bank"], default: "cash" },
+    /** Tercih edilen / planlanan ödeme yöntemi */
+    method: { type: String, enum: EXPENSE_METHODS, default: "cash" },
     partyId: { type: Types.ObjectId, ref: "Party" },
+    /** Ödenen brüt tutar (borç = KDV’li toplam − paidAmount) */
+    paidAmount: { type: Number, default: 0, min: 0 },
+    /** Aylık otomatik ekleme tekrarı engellemek için: recurring:{id} | salary:{partyId} */
+    recurringKey: { type: String, default: "", index: true },
+    /**
+     * Açılış gider borcu: kar-zarara yazılmaz, borç / ödeme için kullanılır
+     */
+    isOpening: { type: Boolean, default: false, index: true },
   },
   { timestamps: true }
 );
 
 ExpenseSchema.index({ date: -1 });
+ExpenseSchema.index({ category: 1, date: -1 });
+
+if (process.env.NODE_ENV === "development" && models.Expense) {
+  delete models.Expense;
+}
 
 export const Expense = models.Expense || model("Expense", ExpenseSchema);

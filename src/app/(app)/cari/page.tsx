@@ -1,35 +1,89 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   PageHeader,
   Panel,
   Field,
   inputClass,
   btnPrimary,
+  btnGhost,
 } from "@/components/ui/primitives";
+import { formatEur } from "@/lib/utils";
+import { useRegisterShare } from "@/components/share/ShareContext";
 
 type Party = {
   _id: string;
   name: string;
   type: string;
   code?: string;
+  customerCode?: string;
   notes?: string;
+  salaryAmount?: number;
 };
 
 const typeLabel: Record<string, string> = {
   supplier: "Tedarikçi",
   store: "Şube",
   wholesale: "Toptan",
+  wholesale_teo: "Toptan TEO",
   staff: "Personel",
 };
+
+const typeOrder = ["store", "wholesale", "wholesale_teo", "supplier", "staff"];
 
 export default function CariPage() {
   const [items, setItems] = useState<Party[]>([]);
   const [name, setName] = useState("");
   const [type, setType] = useState("store");
   const [code, setCode] = useState("");
+  const [customerCode, setCustomerCode] = useState("");
+  const [salaryAmount, setSalaryAmount] = useState("");
   const [msg, setMsg] = useState("");
+  const [msgError, setMsgError] = useState(false);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState({
+    name: "",
+    type: "store",
+    code: "",
+    customerCode: "",
+    salaryAmount: "",
+  });
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const itemsSorted = useMemo(
+    () =>
+      [...items].sort((a, b) => {
+        const ia = typeOrder.indexOf(a.type);
+        const ib = typeOrder.indexOf(b.type);
+        const oa = ia === -1 ? 99 : ia;
+        const ob = ib === -1 ? 99 : ib;
+        if (oa !== ob) return oa - ob;
+        return a.name.localeCompare(b.name, "tr");
+      }),
+    [items]
+  );
+
+  useRegisterShare(
+    itemsSorted.length
+      ? {
+          title: "Smyrni — Cari listesi",
+          text: [
+            "*Smyrni — Cari / müşteri listesi*",
+            `Tarih: ${new Date().toLocaleDateString("tr-TR")}`,
+            `Kayıt: ${itemsSorted.length}`,
+            "",
+            ...itemsSorted.map(
+              (p) =>
+                `${typeLabel[p.type] ?? p.type} · ${p.name}${
+                  p.customerCode ? ` · kod ${p.customerCode}` : ""
+                }${p.type === "staff" ? ` · maaş ${formatEur(p.salaryAmount ?? 0)}` : ""}`
+            ),
+          ].join("\n"),
+        }
+      : null
+  );
 
   async function load() {
     const res = await fetch("/api/parties");
@@ -40,33 +94,165 @@ export default function CariPage() {
     load();
   }, []);
 
+  function startEdit(p: Party) {
+    setEditingId(p._id);
+    setEditDraft({
+      name: p.name,
+      type: p.type,
+      code: p.code ?? "",
+      customerCode: p.customerCode ?? "",
+      salaryAmount:
+        p.type === "staff" ? String(p.salaryAmount ?? 0) : "",
+    });
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+  }
+
+  async function saveEdit(id: string) {
+    if (!editDraft.name.trim()) {
+      setMsgError(true);
+      setMsg("Ad zorunlu");
+      return;
+    }
+    if (editDraft.type === "staff") {
+      const salary = Number(editDraft.salaryAmount);
+      if (
+        editDraft.salaryAmount === "" ||
+        Number.isNaN(salary) ||
+        salary < 0
+      ) {
+        setMsgError(true);
+        setMsg("Personel için maaş tutarı girin (EUR)");
+        return;
+      }
+    }
+
+    setBusyId(id);
+    const res = await fetch(`/api/parties/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: editDraft.name.trim(),
+        type: editDraft.type,
+        code: editDraft.code.trim(),
+        customerCode: editDraft.customerCode.trim(),
+        salaryAmount:
+          editDraft.type === "staff"
+            ? Number(editDraft.salaryAmount || 0)
+            : 0,
+      }),
+    });
+    setBusyId(null);
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg("Güncellenemedi");
+      return;
+    }
+    setEditingId(null);
+    setMsgError(false);
+    setMsg("Cari güncellendi");
+    load();
+  }
+
+  async function removeParty(p: Party) {
+    if (
+      !window.confirm(
+        `"${p.name}" silinsin mi? Listeden kalkar; geçmiş alımlar etkilenmez.`
+      )
+    ) {
+      return;
+    }
+    setBusyId(p._id);
+    const res = await fetch(`/api/parties/${p._id}`, { method: "DELETE" });
+    setBusyId(null);
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg("Silinemedi");
+      return;
+    }
+    if (editingId === p._id) setEditingId(null);
+    setMsgError(false);
+    setMsg("Cari silindi");
+    load();
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (type === "staff") {
+      const salary = Number(salaryAmount);
+      if (salaryAmount === "" || Number.isNaN(salary) || salary < 0) {
+        setMsgError(true);
+        setMsg("Personel için maaş tutarı girin (EUR)");
+        return;
+      }
+    }
+
     const res = await fetch("/api/parties", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, type, code }),
+      body: JSON.stringify({
+        name,
+        type,
+        code,
+        customerCode,
+        salaryAmount: type === "staff" ? Number(salaryAmount || 0) : 0,
+      }),
     });
     if (!res.ok) {
+      setMsgError(true);
       setMsg("Kaydedilemedi");
       return;
     }
     setName("");
     setCode("");
+    setCustomerCode("");
+    setSalaryAmount("");
+    setMsgError(false);
     setMsg("Cari eklendi");
     load();
   }
 
   return (
     <div>
-      <PageHeader
-        title="Cari"
-        description="Tedarikçi, şube, toptan. Borç/alacak hareketleri alım ve tepsi üzerinden oluşur."
-      />
-      {msg ? <p className="mb-3 text-sm text-(--accent)">{msg}</p> : null}
+      <div className="print:hidden">
+        <PageHeader
+          title="Cari"
+          description="Tedarikçi, şube, toptan, personel. Borç/alacak hareketleri alım ve satış üzerinden oluşur."
+          actions={
+            <button
+              type="button"
+              className={btnGhost}
+              onClick={() => window.print()}
+              disabled={items.length === 0}
+            >
+              Yazdır / PDF
+            </button>
+          }
+        />
+      </div>
 
-      <Panel className="mb-4">
-        <form onSubmit={submit} className="grid gap-3 md:grid-cols-4">
+      <div className="mb-4 hidden print:block">
+        <h1 className="text-xl font-semibold">Smyrni — Cari / müşteri listesi</h1>
+        <p className="mt-1 text-sm">
+          {new Date().toLocaleDateString("tr-TR")} · {items.length} kayıt
+        </p>
+      </div>
+
+      {msg ? (
+        <p
+          className={`mb-3 text-sm print:hidden ${msgError ? "text-red-700" : "text-(--accent)"}`}
+        >
+          {msg}
+        </p>
+      ) : null}
+
+      <Panel className="mb-4 print:hidden">
+        <form
+          onSubmit={submit}
+          className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
+        >
           <Field label="Ad">
             <input
               className={inputClass}
@@ -79,7 +265,10 @@ export default function CariPage() {
             <select
               className={inputClass}
               value={type}
-              onChange={(e) => setType(e.target.value)}
+              onChange={(e) => {
+                setType(e.target.value);
+                if (e.target.value !== "staff") setSalaryAmount("");
+              }}
             >
               {Object.entries(typeLabel).map(([k, v]) => (
                 <option key={k} value={k}>
@@ -88,13 +277,35 @@ export default function CariPage() {
               ))}
             </select>
           </Field>
-          <Field label="Kod (opsiyonel)">
+          <Field label="AFM (opsiyonel)">
             <input
               className={inputClass}
               value={code}
               onChange={(e) => setCode(e.target.value)}
             />
           </Field>
+          <Field label="Müşteri kodu (opsiyonel)">
+            <input
+              className={inputClass}
+              value={customerCode}
+              onChange={(e) => setCustomerCode(e.target.value)}
+            />
+          </Field>
+          {type === "staff" ? (
+            <Field label="Maaş (EUR / ay)">
+              <input
+                className={inputClass}
+                type="number"
+                step="any"
+                min="0"
+                value={salaryAmount}
+                onChange={(e) => setSalaryAmount(e.target.value)}
+                required
+              />
+            </Field>
+          ) : (
+            <div className="hidden xl:block" />
+          )}
           <div className="flex items-end">
             <button className={btnPrimary} type="submit">
               Ekle
@@ -103,23 +314,198 @@ export default function CariPage() {
         </form>
       </Panel>
 
-      <Panel className="overflow-x-auto">
+      <Panel className="overflow-x-auto print:border print:p-2">
         <table className="w-full text-left text-sm">
           <thead className="text-(--muted)">
             <tr>
               <th className="pb-2">Ad</th>
               <th className="pb-2">Tür</th>
-              <th className="pb-2">Kod</th>
+              <th className="pb-2">AFM</th>
+              <th className="pb-2">Müşteri kodu</th>
+              <th className="pb-2">Maaş</th>
+              <th className="pb-2 w-28 print:hidden" />
             </tr>
           </thead>
           <tbody>
-            {items.map((p) => (
-              <tr key={p._id} className="border-t border-(--line)">
-                <td className="py-2">{p.name}</td>
-                <td className="py-2">{typeLabel[p.type] ?? p.type}</td>
-                <td className="py-2">{p.code || "—"}</td>
+            {itemsSorted.map((p) => {
+              const isEditing = editingId === p._id;
+              const draftType = isEditing ? editDraft.type : p.type;
+
+              return (
+                <tr key={p._id} className="border-t border-(--line)">
+                  <td className="py-2 align-middle">
+                    {isEditing ? (
+                      <>
+                        <input
+                          className={`${inputClass} min-w-28 print:hidden`}
+                          value={editDraft.name}
+                          onChange={(e) =>
+                            setEditDraft((d) => ({
+                              ...d,
+                              name: e.target.value,
+                            }))
+                          }
+                        />
+                        <span className="hidden print:inline">{p.name}</span>
+                      </>
+                    ) : (
+                      p.name
+                    )}
+                  </td>
+                  <td className="py-2 align-middle">
+                    {isEditing ? (
+                      <>
+                        <select
+                          className={`${inputClass} print:hidden`}
+                          value={editDraft.type}
+                          onChange={(e) =>
+                            setEditDraft((d) => ({
+                              ...d,
+                              type: e.target.value,
+                              salaryAmount:
+                                e.target.value === "staff"
+                                  ? d.salaryAmount || "0"
+                                  : "",
+                            }))
+                          }
+                        >
+                          {Object.entries(typeLabel).map(([k, v]) => (
+                            <option key={k} value={k}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="hidden print:inline">
+                          {typeLabel[p.type] ?? p.type}
+                        </span>
+                      </>
+                    ) : (
+                      typeLabel[p.type] ?? p.type
+                    )}
+                  </td>
+                  <td className="py-2 align-middle">
+                    {isEditing ? (
+                      <>
+                        <input
+                          className={`${inputClass} min-w-20 print:hidden`}
+                          value={editDraft.code}
+                          onChange={(e) =>
+                            setEditDraft((d) => ({
+                              ...d,
+                              code: e.target.value,
+                            }))
+                          }
+                        />
+                        <span className="hidden print:inline">
+                          {p.code || "—"}
+                        </span>
+                      </>
+                    ) : (
+                      p.code || "—"
+                    )}
+                  </td>
+                  <td className="py-2 align-middle">
+                    {isEditing ? (
+                      <>
+                        <input
+                          className={`${inputClass} min-w-20 print:hidden`}
+                          value={editDraft.customerCode}
+                          onChange={(e) =>
+                            setEditDraft((d) => ({
+                              ...d,
+                              customerCode: e.target.value,
+                            }))
+                          }
+                        />
+                        <span className="hidden print:inline">
+                          {p.customerCode || "—"}
+                        </span>
+                      </>
+                    ) : (
+                      p.customerCode || "—"
+                    )}
+                  </td>
+                  <td className="py-2 align-middle">
+                    {isEditing ? (
+                      draftType === "staff" ? (
+                        <>
+                          <input
+                            className={`${inputClass} min-w-24 print:hidden`}
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={editDraft.salaryAmount}
+                            onChange={(e) =>
+                              setEditDraft((d) => ({
+                                ...d,
+                                salaryAmount: e.target.value,
+                              }))
+                            }
+                          />
+                          <span className="hidden print:inline">
+                            {formatEur(p.salaryAmount ?? 0)}
+                          </span>
+                        </>
+                      ) : (
+                        "—"
+                      )
+                    ) : p.type === "staff" ? (
+                      formatEur(p.salaryAmount ?? 0)
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td className="py-2 align-middle print:hidden">
+                    {isEditing ? (
+                      <div className="flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          className={`${btnPrimary} px-2 py-1 text-xs`}
+                          disabled={busyId === p._id}
+                          onClick={() => saveEdit(p._id)}
+                        >
+                          Kaydet
+                        </button>
+                        <button
+                          type="button"
+                          className={`${btnGhost} px-2 py-1 text-xs`}
+                          disabled={busyId === p._id}
+                          onClick={cancelEdit}
+                        >
+                          İptal
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          className={`${btnGhost} px-2 py-1 text-xs`}
+                          disabled={busyId === p._id}
+                          onClick={() => startEdit(p)}
+                        >
+                          Düzenle
+                        </button>
+                        <button
+                          type="button"
+                          className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                          disabled={busyId === p._id}
+                          onClick={() => removeParty(p)}
+                        >
+                          Sil
+                        </button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+            {!itemsSorted.length ? (
+              <tr>
+                <td colSpan={6} className="py-4 text-(--muted)">
+                  Henüz cari yok.
+                </td>
               </tr>
-            ))}
+            ) : null}
           </tbody>
         </table>
       </Panel>

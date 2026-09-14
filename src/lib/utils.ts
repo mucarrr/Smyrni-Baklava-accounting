@@ -46,3 +46,16 @@ export function toDateInputValue(value?: string | Date | null): string {
   const day = String(d.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
+
+/** month input değeri: yyyy-MM */
+export function currentMonthInput(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+/** yyyy-MM → o ayın ortası (aylık istatistik için) */
+export function monthInputToIso(ym: string): string {
+  return `${ym}-15T12:00:00.000Z`;
+}
