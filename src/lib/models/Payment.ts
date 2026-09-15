@@ -39,6 +39,7 @@ export const EXPENSE_CATEGORIES = [
   "temizlik",
   "muhasebe",
   "vergi",
+  "demirbaş",
   "EXTRA",
   "EFKA",
   "diğer",

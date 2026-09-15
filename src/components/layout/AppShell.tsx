@@ -10,6 +10,8 @@ const links = [
   { href: "/kasa", label: "Kasa" },
   { href: "/kar-zarar", label: "Kar / zarar" },
   { href: "/tepsi", label: "Günlük satışlar" },
+  { href: "/tepsi/aylik", label: "Aylık satışlar" },
+
   { href: "/cari", label: "Cari" },
   { href: "/cari/hesap-ozeti", label: "Hesap özeti" },
   { href: "/giderler", label: "Sabit giderler" },
@@ -31,7 +33,7 @@ export function AppShell({
   return (
     <ShareProvider>
       <div className="min-h-screen bg-(--bg) text-(--ink)">
-        <header className="border-b border-(--line) bg-(--panel) print:hidden">
+        <header className="sticky top-0 z-40 border-b border-(--line) bg-(--panel) print:hidden">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
             <Link href="/" className="inline-flex items-center">
               <Image
@@ -49,13 +51,13 @@ export function AppShell({
               <SignOutButton />
             </div>
           </div>
-          <nav className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 pb-3">
+          <nav className="mx-auto flex max-w-6xl gap-0.5 overflow-x-auto px-4 pb-3">
             {links.map((l) => (
               <Link
                 key={l.href}
                 href={l.href}
                 className={cn(
-                  "whitespace-nowrap rounded px-3 py-1.5 text-sm",
+                  "shrink-0 whitespace-nowrap rounded px-2.5 py-1.5 text-sm",
                   "hover:bg-(--accent-soft) hover:text-(--accent)"
                 )}
               >

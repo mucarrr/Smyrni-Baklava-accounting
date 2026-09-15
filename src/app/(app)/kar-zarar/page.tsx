@@ -58,6 +58,9 @@ type Report = {
     gross: number;
     count: number;
     byCategory: CategoryRow[];
+    isletme: { net: number; gross: number; count: number };
+    demirbas: { net: number; gross: number; count: number };
+    extra: { net: number; gross: number; count: number };
   };
   kar: {
     brutNet: number;
@@ -94,9 +97,15 @@ function buildShareText(r: Report): string {
       urunPct != null ? formatPct(urunPct) : "—"
     } (reçete / ciro)`,
     `Hammadde (brüt): ${formatEur(r.hammadde.gross)}`,
-    `Giderler (brüt): ${formatEur(r.gider.gross)}`,
-    `*Kar/zarar: ${formatEur(r.kar.netGross)}*`,
+    `İşletme giderleri (brüt): ${formatEur(r.gider.isletme?.gross ?? r.gider.gross)}`,
   ];
+  if (r.gider.demirbas?.gross) {
+    lines.push(`Demirbaş (brüt): ${formatEur(r.gider.demirbas.gross)}`);
+  }
+  if (r.gider.extra?.gross) {
+    lines.push(`EXTRA (brüt): ${formatEur(r.gider.extra.gross)}`);
+  }
+  lines.push(`*Kar/zarar: ${formatEur(r.kar.netGross)}*`);
   if (r.gider.byCategory.length) {
     lines.push("", "*Giderler:*");
     for (const c of r.gider.byCategory) {
@@ -150,33 +159,55 @@ function ReportBody() {
 
   const plRows = useMemo(() => {
     if (!report) return [];
-    return [
+    const isletmeGross = report.gider.isletme?.gross ?? report.gider.gross;
+    const demirbasGross = report.gider.demirbas?.gross ?? 0;
+    const extraGross = report.gider.extra?.gross ?? 0;
+    const rows: {
+      label: string;
+      amount: number;
+      tone: "normal" | "muted" | "sub" | "total";
+    }[] = [
       {
         label: "Satış geliri",
         amount: report.gelir.gross,
-        tone: "normal" as const,
+        tone: "normal",
       },
       {
         label: "(−) Kullanılan hammadde",
         amount: -report.hammadde.gross,
-        tone: "muted" as const,
+        tone: "muted",
       },
       {
         label: "Brüt kar",
         amount: report.kar.brutGross,
-        tone: "sub" as const,
+        tone: "sub",
       },
       {
         label: "(−) İşletme giderleri",
-        amount: -report.gider.gross,
-        tone: "muted" as const,
-      },
-      {
-        label: "Kar / zarar",
-        amount: report.kar.netGross,
-        tone: "total" as const,
+        amount: -isletmeGross,
+        tone: "muted",
       },
     ];
+    if (demirbasGross > 0) {
+      rows.push({
+        label: "(−) Demirbaş",
+        amount: -demirbasGross,
+        tone: "muted",
+      });
+    }
+    if (extraGross > 0) {
+      rows.push({
+        label: "(−) EXTRA",
+        amount: -extraGross,
+        tone: "muted",
+      });
+    }
+    rows.push({
+      label: "Kar / zarar",
+      amount: report.kar.netGross,
+      tone: "total",
+    });
+    return rows;
   }, [report]);
 
   const urunMaliyetiPct = report
@@ -258,7 +289,10 @@ function ReportBody() {
               label="Hammadde (brüt)"
               value={report.hammadde.gross}
             />
-            <SummaryCard label="Gider (brüt)" value={report.gider.gross} />
+            <SummaryCard
+              label="İşletme gider (brüt)"
+              value={report.gider.isletme?.gross ?? report.gider.gross}
+            />
             <SummaryCard
               label="Kar / zarar"
               value={report.kar.netGross}
@@ -274,6 +308,27 @@ function ReportBody() {
               }
             />
           </div>
+
+          {report.gider.demirbas?.gross || report.gider.extra?.gross ? (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 print:hidden">
+              {report.gider.demirbas?.gross ? (
+                <SummaryCard
+                  label="Demirbaş (brüt)"
+                  value={report.gider.demirbas.gross}
+                />
+              ) : null}
+              {report.gider.extra?.gross ? (
+                <SummaryCard
+                  label="EXTRA (brüt)"
+                  value={report.gider.extra.gross}
+                />
+              ) : null}
+              <SummaryCard
+                label="Tüm giderler (brüt)"
+                value={report.gider.gross}
+              />
+            </div>
+          ) : null}
 
           <Panel className="overflow-x-auto print:border print:p-2">
             <h3 className="mb-2 text-sm font-medium">Kar / zarar tablosu</h3>
@@ -346,15 +401,27 @@ function ReportBody() {
                 </tr>
               </thead>
               <tbody>
-                {report.gider.byCategory.map((c) => (
-                  <tr key={c.category} className="border-t border-(--line)">
-                    <td className="py-2 capitalize">{c.category}</td>
-                    <td className="py-2 text-right tabular-nums">{c.count}</td>
-                    <td className="py-2 text-right tabular-nums">
-                      {formatEur(c.gross)}
-                    </td>
-                  </tr>
-                ))}
+                {report.gider.byCategory.map((c) => {
+                  const key = c.category.trim().toLocaleLowerCase("tr-TR");
+                  const special =
+                    key === "demirbaş" ||
+                    key === "demirbas" ||
+                    key === "extra";
+                  return (
+                    <tr
+                      key={c.category}
+                      className={`border-t border-(--line) ${
+                        special ? "font-medium bg-(--accent-soft)/40" : ""
+                      }`}
+                    >
+                      <td className="py-2 capitalize">{c.category}</td>
+                      <td className="py-2 text-right tabular-nums">{c.count}</td>
+                      <td className="py-2 text-right tabular-nums">
+                        {formatEur(c.gross)}
+                      </td>
+                    </tr>
+                  );
+                })}
                 {!report.gider.byCategory.length ? (
                   <tr>
                     <td colSpan={3} className="py-4 text-(--muted)">
@@ -365,6 +432,34 @@ function ReportBody() {
               </tbody>
               {report.gider.byCategory.length ? (
                 <tfoot>
+                  <tr className="border-t border-(--line)">
+                    <td className="py-2 text-(--muted)" colSpan={2}>
+                      İşletme
+                    </td>
+                    <td className="py-2 text-right tabular-nums text-(--muted)">
+                      {formatEur(report.gider.isletme?.gross ?? 0)}
+                    </td>
+                  </tr>
+                  {report.gider.demirbas?.gross ? (
+                    <tr className="border-t border-(--line)">
+                      <td className="py-2 text-(--muted)" colSpan={2}>
+                        Demirbaş
+                      </td>
+                      <td className="py-2 text-right tabular-nums text-(--muted)">
+                        {formatEur(report.gider.demirbas.gross)}
+                      </td>
+                    </tr>
+                  ) : null}
+                  {report.gider.extra?.gross ? (
+                    <tr className="border-t border-(--line)">
+                      <td className="py-2 text-(--muted)" colSpan={2}>
+                        EXTRA
+                      </td>
+                      <td className="py-2 text-right tabular-nums text-(--muted)">
+                        {formatEur(report.gider.extra.gross)}
+                      </td>
+                    </tr>
+                  ) : null}
                   <tr className="border-t-2 border-(--line) font-medium">
                     <td className="py-2" colSpan={2}>
                       Toplam

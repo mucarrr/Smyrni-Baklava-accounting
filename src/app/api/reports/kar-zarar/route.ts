@@ -82,6 +82,23 @@ export async function GET(req: Request) {
   >();
   let expenseNet = 0;
   let expenseGross = 0;
+  let isletmeNet = 0;
+  let isletmeGross = 0;
+  let isletmeCount = 0;
+  let demirbasNet = 0;
+  let demirbasGross = 0;
+  let demirbasCount = 0;
+  let extraNet = 0;
+  let extraGross = 0;
+  let extraCount = 0;
+
+  function expenseBucket(cat: string): "demirbas" | "extra" | "isletme" {
+    const key = cat.trim().toLocaleLowerCase("tr-TR");
+    if (key === "demirbaş" || key === "demirbas") return "demirbas";
+    if (key === "extra") return "extra";
+    return "isletme";
+  }
+
   for (const e of expenses) {
     const net = e.amountNet ?? 0;
     const vatRate =
@@ -102,9 +119,30 @@ export async function GET(req: Request) {
     cur.gross = roundMoney(cur.gross + g);
     cur.count += 1;
     byCategory.set(cat, cur);
+
+    const bucket = expenseBucket(cat);
+    if (bucket === "demirbas") {
+      demirbasNet += net;
+      demirbasGross += g;
+      demirbasCount += 1;
+    } else if (bucket === "extra") {
+      extraNet += net;
+      extraGross += g;
+      extraCount += 1;
+    } else {
+      isletmeNet += net;
+      isletmeGross += g;
+      isletmeCount += 1;
+    }
   }
   expenseNet = roundMoney(expenseNet);
   expenseGross = roundMoney(expenseGross);
+  isletmeNet = roundMoney(isletmeNet);
+  isletmeGross = roundMoney(isletmeGross);
+  demirbasNet = roundMoney(demirbasNet);
+  demirbasGross = roundMoney(demirbasGross);
+  extraNet = roundMoney(extraNet);
+  extraGross = roundMoney(extraGross);
 
   const matIds = [...new Set(consumes.map((x) => String(x.materialId)))];
   const materials = await Material.find({ _id: { $in: matIds } }).lean();
@@ -194,6 +232,21 @@ export async function GET(req: Request) {
       gross: expenseGross,
       count: expenses.length,
       byCategory: expenseRows,
+      isletme: {
+        net: isletmeNet,
+        gross: isletmeGross,
+        count: isletmeCount,
+      },
+      demirbas: {
+        net: demirbasNet,
+        gross: demirbasGross,
+        count: demirbasCount,
+      },
+      extra: {
+        net: extraNet,
+        gross: extraGross,
+        count: extraCount,
+      },
     },
     kar: {
       brutNet: grossProfitNet,

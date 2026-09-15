@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   PageHeader,
   Panel,
@@ -572,6 +573,11 @@ export default function TepsiPage() {
       <PageHeader
         title="Günlük satışlar"
         description="Şube / toptan satış. Müşteriye özel son fiyat hatırlanır. Faturalıysa birim net + KDV (brüt); faturasızda KDV eklenmez."
+        actions={
+          <Link href="/tepsi/aylik" className={btnGhost}>
+            Aylık ürün özeti →
+          </Link>
+        }
       />
       {msg ? (
         <p

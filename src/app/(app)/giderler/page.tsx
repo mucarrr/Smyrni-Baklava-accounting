@@ -32,6 +32,7 @@ const CATEGORIES = [
   "temizlik",
   "muhasebe",
   "vergi",
+  "demirbaş",
   "EXTRA",
   "EFKA",
   "diğer",

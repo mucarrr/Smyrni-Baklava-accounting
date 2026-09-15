@@ -11,6 +11,7 @@ export const RECURRING_FIXED_CATEGORIES = [
   "temizlik",
   "muhasebe",
   "vergi",
+  "demirbaş",
   "EXTRA",
   "EFKA",
   "diğer",

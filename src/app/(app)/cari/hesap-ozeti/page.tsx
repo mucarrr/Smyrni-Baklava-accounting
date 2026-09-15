@@ -13,6 +13,7 @@ import {
 import {
   formatEur,
   formatDateTr,
+  formatQty,
   todayInputValue,
   currentMonthInput,
 } from "@/lib/utils";
@@ -21,6 +22,7 @@ import {
   shareViaWhatsApp,
   shareViaNative,
   copyShareText,
+  truncateShareText,
 } from "@/components/share/ShareContext";
 
 type Party = { _id: string; name: string; type?: string };
@@ -94,6 +96,25 @@ function monthBounds(ym: string) {
   return { from, to };
 }
 
+function appendSaleDetails(lines: string[], sales: StatementSale[]) {
+  if (!sales.length) return;
+  lines.push("", "*Satış detayı:*");
+  for (const s of sales) {
+    lines.push(
+      `${formatDateTr(s.date)} — sevkiyat ${formatEur(s.totalRevenue)}`
+    );
+    if (s.lines?.length) {
+      for (const l of s.lines) {
+        lines.push(
+          `• ${l.productName}: ${formatQty(l.qty, l.unit)} × ${formatEur(l.unitPrice)} = ${formatEur(l.lineTotal)}`
+        );
+      }
+    } else if (s.linesLabel) {
+      lines.push(`• ${s.linesLabel}`);
+    }
+  }
+}
+
 function buildShareText(result: BulkResult): string {
   const lines: string[] = [
     `*Smyrni — Hesap özeti*`,
@@ -135,6 +156,12 @@ function buildShareText(result: BulkResult): string {
         `${st.party.name} | ${st.party.typeLabel} | ${formatEur(st.periodCiroTotal ?? st.periodSalesTotal)} | ${formatEur(st.periodPaidTotal)} | ${formatEur(st.closingBalance)}`
       );
     }
+    // Toplu özet sonrası müşteri bazlı satış detayı (kısaltma truncateShareText ile)
+    for (const st of result.statements) {
+      if (!st.sales.length) continue;
+      lines.push("", `*— ${st.party.name} —*`);
+      appendSaleDetails(lines, st.sales);
+    }
   } else if (result.statements[0]) {
     const data = result.statements[0];
     lines.push(
@@ -149,8 +176,9 @@ function buildShareText(result: BulkResult): string {
       `Tahsilat: ${formatEur(data.periodPaidTotal)}`,
       `*Kalan borç: ${formatEur(data.closingBalance)}*`
     );
+    appendSaleDetails(lines, data.sales);
     if (data.daily.length) {
-      lines.push("", "*Günlük:*");
+      lines.push("", "*Günlük özet:*");
       for (const d of data.daily) {
         const products = d.sales.length
           ? d.sales.map((s) => s.linesLabel).join(" · ")
@@ -172,13 +200,7 @@ function buildShareText(result: BulkResult): string {
     }
   }
 
-  let text = lines.join("\n");
-  if (text.length > 3500) {
-    text =
-      text.slice(0, 3400) +
-      "\n…\n_(özet kısaltıldı — tam liste için PDF yazdır)_";
-  }
-  return text;
+  return truncateShareText(lines.join("\n"), 5500);
 }
 
 export default function HesapOzetiPage() {
