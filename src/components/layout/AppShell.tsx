@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 
 const links = [
   { href: "/", label: "Özet" },
+  { href: "/hareketler", label: "Son hareketler" },
   { href: "/kasa", label: "Kasa" },
   { href: "/kar-zarar", label: "Kar / zarar" },
   { href: "/tepsi", label: "Günlük satışlar" },

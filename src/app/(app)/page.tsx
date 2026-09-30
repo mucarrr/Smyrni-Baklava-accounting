@@ -305,6 +305,7 @@ export default async function DashboardPage() {
   });
 
   const shortcuts = [
+    { href: "/hareketler", label: "Son hareketler" },
     { href: "/tepsi", label: "Günlük satışlar" },
     { href: "/kar-zarar", label: "Kar / zarar" },
     { href: "/kasa", label: "Kasa" },
