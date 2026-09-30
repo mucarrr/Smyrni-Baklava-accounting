@@ -5,8 +5,24 @@ export const PARTY_TYPES = [
   "store",
   "wholesale",
   "wholesale_teo",
+  "person",
   "staff",
 ] as const;
+
+/** Açılış / açık borç girilebilen cariler */
+export function isDebtPartyType(type: string) {
+  return type === "supplier" || type === "person";
+}
+
+/** Açılış / açık alacak girilebilen cariler */
+export function isReceivablePartyType(type: string) {
+  return (
+    type === "store" ||
+    type === "wholesale" ||
+    type === "wholesale_teo" ||
+    type === "person"
+  );
+}
 
 const PartySchema = new Schema(
   {

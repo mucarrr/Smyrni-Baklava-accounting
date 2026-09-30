@@ -4,7 +4,7 @@ import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { Sale } from "@/lib/models/Sale";
 import { Payment } from "@/lib/models/Payment";
-import { Party } from "@/lib/models/Party";
+import { Party, isReceivablePartyType } from "@/lib/models/Party";
 import { roundMoney } from "@/lib/vat";
 
 const schema = z.object({
@@ -50,13 +50,12 @@ export async function POST(req: Request) {
     if (!party || party.active === false) {
       return NextResponse.json({ error: "Cari bulunamadı" }, { status: 404 });
     }
-    const okType =
-      party.type === "store" ||
-      party.type === "wholesale" ||
-      party.type === "wholesale_teo";
-    if (!okType) {
+    if (!isReceivablePartyType(party.type)) {
       return NextResponse.json(
-        { error: "Açılış alacağı yalnızca şube / toptan / toptan TEO için" },
+        {
+          error:
+            "Açılış alacağı yalnızca şube / toptan / toptan TEO / şahıs için",
+        },
         { status: 400 }
       );
     }

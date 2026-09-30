@@ -11,6 +11,7 @@ const TYPE_LABEL: Record<string, string> = {
   store: "Şube",
   wholesale: "Toptan",
   wholesale_teo: "Toptan TEO",
+  person: "Şahıs",
 };
 
 /** Açık müşteri alacakları (satış − tahsilat) */

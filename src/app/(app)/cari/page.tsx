@@ -28,10 +28,18 @@ const typeLabel: Record<string, string> = {
   store: "Şube",
   wholesale: "Toptan",
   wholesale_teo: "Toptan TEO",
+  person: "Şahıs",
   staff: "Personel",
 };
 
-const typeOrder = ["store", "wholesale", "wholesale_teo", "supplier", "staff"];
+const typeOrder = [
+  "store",
+  "wholesale",
+  "wholesale_teo",
+  "person",
+  "supplier",
+  "staff",
+];
 
 export default function CariPage() {
   const [items, setItems] = useState<Party[]>([]);
@@ -221,7 +229,7 @@ export default function CariPage() {
       <div className="print:hidden">
         <PageHeader
           title="Cari"
-          description="Tedarikçi, şube, toptan, personel. Borç/alacak hareketleri alım ve satış üzerinden oluşur."
+          description="Tedarikçi, şube, toptan, şahıs, personel. Borç/alacak hareketleri alım ve satış üzerinden oluşur; şahıs için Borçlar / Alacaklar’dan açılış."
           actions={
             <button
               type="button"

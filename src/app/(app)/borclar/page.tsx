@@ -123,7 +123,7 @@ export default function BorclarPage() {
 
   useEffect(() => {
     load();
-    fetch("/api/parties?type=supplier")
+    fetch("/api/parties?type=supplier,person")
       .then((r) => readJsonBody(r))
       .then((list) => {
         if (Array.isArray(list)) setSuppliers(list);
@@ -413,12 +413,12 @@ export default function BorclarPage() {
               }
               disabled={Boolean(editingId)}
             >
-              <option value="supplier">Tedarikçi</option>
+              <option value="supplier">Tedarikçi / şahıs</option>
               <option value="expense">Sabit gider</option>
             </select>
           </Field>
           {kind === "supplier" ? (
-            <Field label="Tedarikçi">
+            <Field label="Cari">
               <select
                 className={inputClass}
                 value={partyId}
@@ -426,11 +426,28 @@ export default function BorclarPage() {
                 required
               >
                 <option value="">Seç</option>
-                {suppliers.map((s) => (
-                  <option key={s._id} value={s._id}>
-                    {s.name}
-                  </option>
-                ))}
+                {suppliers.filter((s) => s.type === "supplier").length > 0 ? (
+                  <optgroup label="Tedarikçi">
+                    {suppliers
+                      .filter((s) => s.type === "supplier")
+                      .map((s) => (
+                        <option key={s._id} value={s._id}>
+                          {s.name}
+                        </option>
+                      ))}
+                  </optgroup>
+                ) : null}
+                {suppliers.filter((s) => s.type === "person").length > 0 ? (
+                  <optgroup label="Şahıs">
+                    {suppliers
+                      .filter((s) => s.type === "person")
+                      .map((s) => (
+                        <option key={s._id} value={s._id}>
+                          {s.name}
+                        </option>
+                      ))}
+                  </optgroup>
+                ) : null}
               </select>
             </Field>
           ) : (
@@ -505,7 +522,7 @@ export default function BorclarPage() {
             {kind === "supplier" && !suppliers.length ? (
               <p className="mt-2 text-sm text-amber-700">
                 Önce <Link href="/cari" className="underline">Cari</Link>
-                ’den tedarikçi ekle.
+                ’den tedarikçi veya şahıs ekle.
               </p>
             ) : null}
           </div>

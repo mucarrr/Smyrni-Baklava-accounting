@@ -97,6 +97,10 @@ export default function AlacaklarPage() {
     () => parties.filter((p) => p.type === "wholesale_teo"),
     [parties]
   );
+  const persons = useMemo(
+    () => parties.filter((p) => p.type === "person"),
+    [parties]
+  );
 
   const load = useCallback(() => {
     setLoading(true);
@@ -116,7 +120,7 @@ export default function AlacaklarPage() {
 
   useEffect(() => {
     load();
-    fetch("/api/parties?type=store,wholesale,wholesale_teo")
+    fetch("/api/parties?type=store,wholesale,wholesale_teo,person")
       .then(async (r) => {
         const list = await readJsonBody(r);
         if (Array.isArray(list)) setParties(list);
@@ -370,6 +374,15 @@ export default function AlacaklarPage() {
               {wholesaleTeos.length > 0 ? (
                 <optgroup label="Toptan TEO">
                   {wholesaleTeos.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {persons.length > 0 ? (
+                <optgroup label="Şahıs">
+                  {persons.map((s) => (
                     <option key={s._id} value={s._id}>
                       {s.name}
                     </option>

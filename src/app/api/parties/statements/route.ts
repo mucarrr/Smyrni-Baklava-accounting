@@ -3,7 +3,14 @@ import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { buildStatementsForScope } from "@/lib/party-statement";
 
-const SCOPES = ["all", "store", "wholesale", "wholesale_teo", "one"] as const;
+const SCOPES = [
+  "all",
+  "store",
+  "wholesale",
+  "wholesale_teo",
+  "person",
+  "one",
+] as const;
 
 /** Toplu / filtreli hesap özeti: Tümü, Şube, Toptan, Toptan TEO veya tek müşteri */
 export async function GET(req: Request) {

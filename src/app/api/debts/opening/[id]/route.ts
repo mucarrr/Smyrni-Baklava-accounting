@@ -5,7 +5,7 @@ import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { Purchase } from "@/lib/models/Purchase";
 import { Expense, Payment } from "@/lib/models/Payment";
-import { Party } from "@/lib/models/Party";
+import { Party, isDebtPartyType } from "@/lib/models/Party";
 import { roundMoney } from "@/lib/vat";
 
 const schema = z.object({
@@ -134,9 +134,9 @@ export async function PATCH(
 
       if (data.partyId) {
         const party = await Party.findById(data.partyId).lean();
-        if (!party || party.active === false || party.type !== "supplier") {
+        if (!party || party.active === false || !isDebtPartyType(party.type)) {
           return NextResponse.json(
-            { error: "Tedarikçi cari seç" },
+            { error: "Tedarikçi veya şahıs cari seç" },
             { status: 400 }
           );
         }

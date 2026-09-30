@@ -9,6 +9,7 @@ export const PARTY_TYPE_LABEL: Record<string, string> = {
   store: "Şube",
   wholesale: "Toptan",
   wholesale_teo: "Toptan TEO",
+  person: "Şahıs",
   supplier: "Tedarikçi",
   staff: "Personel",
 };
@@ -292,14 +293,14 @@ export async function buildPartyStatement(
 }
 
 export async function buildStatementsForScope(
-  scope: "all" | "store" | "wholesale" | "wholesale_teo" | "one",
+  scope: "all" | "store" | "wholesale" | "wholesale_teo" | "person" | "one",
   from: string,
   to: string,
   partyId?: string
 ) {
   const types =
     scope === "all"
-      ? ["store", "wholesale", "wholesale_teo"]
+      ? ["store", "wholesale", "wholesale_teo", "person"]
       : scope === "one"
         ? null
         : [scope];
@@ -328,14 +329,16 @@ export async function buildStatementsForScope(
 
   const scopeLabel =
     scope === "all"
-      ? "Tümü (şube + toptan + toptan TEO)"
+      ? "Tümü (şube + toptan + toptan TEO + şahıs)"
       : scope === "store"
         ? "Şubeler"
         : scope === "wholesale"
           ? "Toptan"
           : scope === "wholesale_teo"
             ? "Toptan TEO"
-            : statements[0]?.party.name ?? "Müşteri";
+            : scope === "person"
+              ? "Şahıs"
+              : statements[0]?.party.name ?? "Müşteri";
 
   return { scope, scopeLabel, from, to, statements };
 }

@@ -4,7 +4,7 @@ import { Types } from "mongoose";
 import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { Sale } from "@/lib/models/Sale";
-import { Party } from "@/lib/models/Party";
+import { Party, isReceivablePartyType } from "@/lib/models/Party";
 import { Payment } from "@/lib/models/Payment";
 import { roundMoney } from "@/lib/vat";
 
@@ -60,13 +60,9 @@ export async function PATCH(
       if (!party || party.active === false) {
         return NextResponse.json({ error: "Cari bulunamadı" }, { status: 404 });
       }
-      const okType =
-        party.type === "store" ||
-        party.type === "wholesale" ||
-        party.type === "wholesale_teo";
-      if (!okType) {
+      if (!isReceivablePartyType(party.type)) {
         return NextResponse.json(
-          { error: "Yalnızca şube / toptan / toptan TEO" },
+          { error: "Yalnızca şube / toptan / toptan TEO / şahıs" },
           { status: 400 }
         );
       }

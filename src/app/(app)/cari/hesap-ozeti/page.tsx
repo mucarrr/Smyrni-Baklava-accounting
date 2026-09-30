@@ -28,7 +28,7 @@ import { readJsonBody, jsonErrorMessage } from "@/lib/http";
 
 type Party = { _id: string; name: string; type?: string };
 
-type Scope = "all" | "store" | "wholesale" | "wholesale_teo" | "one";
+type Scope = "all" | "store" | "wholesale" | "wholesale_teo" | "person" | "one";
 
 type StatementSale = {
   id: string;
@@ -236,9 +236,13 @@ export default function HesapOzetiPage() {
     () => parties.filter((p) => p.type === "wholesale_teo"),
     [parties]
   );
+  const persons = useMemo(
+    () => parties.filter((p) => p.type === "person"),
+    [parties]
+  );
 
   useEffect(() => {
-    fetch("/api/parties?type=store,wholesale,wholesale_teo")
+    fetch("/api/parties?type=store,wholesale,wholesale_teo,person")
       .then((r) => readJsonBody(r))
       .then((list) => {
         if (Array.isArray(list)) setParties(list);
@@ -325,7 +329,7 @@ export default function HesapOzetiPage() {
       <div className="print:hidden">
         <PageHeader
           title="Hesap özeti"
-          description="Tümü / şube / toptan / toptan TEO veya tek müşteri için dönem satış, tahsilat ve bakiye."
+          description="Tümü / şube / toptan / toptan TEO / şahıs veya tek müşteri için dönem satış, tahsilat ve bakiye."
           actions={
             <div className="flex flex-wrap gap-2">
               <Link href="/alacaklar" className={btnGhost}>
@@ -364,6 +368,7 @@ export default function HesapOzetiPage() {
                 <option value="store">Şube</option>
                 <option value="wholesale">Toptan</option>
                 <option value="wholesale_teo">Toptan TEO</option>
+                <option value="person">Şahıs</option>
                 <option value="one">Tek müşteri</option>
               </select>
             </Field>
@@ -397,6 +402,15 @@ export default function HesapOzetiPage() {
                   {wholesaleTeos.length > 0 ? (
                     <optgroup label="Toptan TEO">
                       {wholesaleTeos.map((s) => (
+                        <option key={s._id} value={s._id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null}
+                  {persons.length > 0 ? (
+                    <optgroup label="Şahıs">
+                      {persons.map((s) => (
                         <option key={s._id} value={s._id}>
                           {s.name}
                         </option>

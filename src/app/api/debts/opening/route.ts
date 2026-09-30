@@ -4,7 +4,7 @@ import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { Purchase } from "@/lib/models/Purchase";
 import { Expense, Payment } from "@/lib/models/Payment";
-import { Party } from "@/lib/models/Party";
+import { Party, isDebtPartyType } from "@/lib/models/Party";
 import { roundMoney } from "@/lib/vat";
 
 const schema = z.discriminatedUnion("kind", [
@@ -66,9 +66,9 @@ export async function POST(req: Request) {
       if (!party || party.active === false) {
         return NextResponse.json({ error: "Cari bulunamadı" }, { status: 404 });
       }
-      if (party.type !== "supplier") {
+      if (!isDebtPartyType(party.type)) {
         return NextResponse.json(
-          { error: "Tedarikçi cari seç (type=supplier)" },
+          { error: "Tedarikçi veya şahıs cari seç" },
           { status: 400 }
         );
       }
