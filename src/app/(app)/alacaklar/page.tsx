@@ -101,8 +101,14 @@ export default function AlacaklarPage() {
     setLoading(true);
     return fetch("/api/receivables")
       .then(async (res) => {
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error ?? "Yüklenemedi");
+        const json = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error(
+            (json && typeof json.error === "string" && json.error) ||
+              "Alacaklar yüklenemedi"
+          );
+        }
+        if (!json) throw new Error("Alacaklar yüklenemedi");
         setData(json);
         setError("");
       })
@@ -113,10 +119,11 @@ export default function AlacaklarPage() {
   useEffect(() => {
     load();
     fetch("/api/parties?type=store,wholesale,wholesale_teo")
-      .then((r) => r.json())
-      .then((list) => {
+      .then(async (r) => {
+        const list = await r.json().catch(() => null);
         if (Array.isArray(list)) setParties(list);
-      });
+      })
+      .catch(() => {});
   }, [load]);
 
   useRegisterShare(

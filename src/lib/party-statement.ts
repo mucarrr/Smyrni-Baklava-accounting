@@ -193,7 +193,7 @@ export async function buildPartyStatement(
         : lines,
       linesLabel: isOpening
         ? "Açılış alacağı"
-        : lines.map((l) => `${l.productName} × ${l.qty}`).join(" · "),
+        : lines.map((l: { productName: string; qty: number }) => `${l.productName} × ${l.qty}`).join(" · "),
     };
   });
 

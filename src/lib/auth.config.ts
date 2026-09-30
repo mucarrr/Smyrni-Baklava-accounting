@@ -11,7 +11,12 @@ export const authConfig = {
       if (pathname.startsWith("/giris") || pathname.startsWith("/api/auth")) {
         return true;
       }
-      return !!auth?.user;
+      if (auth?.user) return true;
+      // fetch API'leri HTML redirect yerine JSON 401 alsın
+      if (pathname.startsWith("/api/")) {
+        return Response.json({ error: "Yetkisiz" }, { status: 401 });
+      }
+      return false;
     },
     async jwt({ token, user }) {
       if (user) {

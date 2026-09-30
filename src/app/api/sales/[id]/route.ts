@@ -6,6 +6,8 @@ import { Sale } from "@/lib/models/Sale";
 import { Payment } from "@/lib/models/Payment";
 import { StockMovement } from "@/lib/models/StockMovement";
 import { Material } from "@/lib/models/Material";
+import { Party } from "@/lib/models/Party";
+import { Product } from "@/lib/models/Product";
 import { buildSaleLines, rememberPartyPrices } from "@/lib/sales";
 import { roundMoney } from "@/lib/vat";
 
@@ -71,11 +73,13 @@ export async function PATCH(
       const partyId = String(sale.partyId);
       const inputLines = data.lines
         ? data.lines
-        : (sale.lines ?? []).map((l) => ({
-            productId: String(l.productId),
-            qty: l.qty,
-            unitPrice: l.unitPrice,
-          }));
+        : (sale.lines ?? []).map(
+            (l: { productId?: unknown; qty: number; unitPrice: number }) => ({
+              productId: String(l.productId),
+              qty: l.qty,
+              unitPrice: l.unitPrice,
+            })
+          );
       const built = await buildSaleLines(partyId, inputLines, {
         invoiced: sale.invoiced !== false,
       });

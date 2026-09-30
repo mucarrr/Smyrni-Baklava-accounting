@@ -3,6 +3,9 @@ import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { Payment } from "@/lib/models/Payment";
+import { Party } from "@/lib/models/Party";
+import { Purchase } from "@/lib/models/Purchase";
+import { Sale } from "@/lib/models/Sale";
 import { roundMoney } from "@/lib/vat";
 import { currentMonthInput } from "@/lib/utils";
 

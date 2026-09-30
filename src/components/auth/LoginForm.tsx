@@ -24,7 +24,12 @@ export function LoginForm() {
     });
     setLoading(false);
     if (res?.error) {
-      setError("E-posta veya şifre hatalı");
+      const code = (res as { code?: string }).code;
+      setError(
+        code === "rate_limited"
+          ? "Çok fazla başarısız deneme. 15 dakika sonra tekrar dene."
+          : "E-posta veya şifre hatalı"
+      );
       return;
     }
     router.push(params.get("callbackUrl") || "/");
