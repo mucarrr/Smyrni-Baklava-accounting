@@ -17,6 +17,7 @@ import {
   toDateInputValue,
 } from "@/lib/utils";
 import { grossFromNet, roundMoney, vatAmount } from "@/lib/vat";
+import { readJsonBody, jsonErrorMessage } from "@/lib/http";
 
 type Party = { _id: string; name: string; type: string; code?: string };
 type Material = {
@@ -102,13 +103,13 @@ export default function AlimlarPage() {
 
   async function load() {
     const [p, m, pu] = await Promise.all([
-      fetch("/api/parties?type=supplier").then((r) => r.json()),
-      fetch("/api/materials").then((r) => r.json()),
-      fetch("/api/purchases").then((r) => r.json()),
+      fetch("/api/parties?type=supplier").then((r) => readJsonBody(r)),
+      fetch("/api/materials").then((r) => readJsonBody(r)),
+      fetch("/api/purchases").then((r) => readJsonBody(r)),
     ]);
-    setSuppliers(p);
-    setMaterials(m);
-    setPurchases(pu);
+    setSuppliers(Array.isArray(p) ? p : []);
+    setMaterials(Array.isArray(m) ? m : []);
+    setPurchases(Array.isArray(pu) ? pu : []);
   }
 
   useEffect(() => {
@@ -276,11 +277,11 @@ export default function AlimlarPage() {
         `/api/debts/opening/${p._id}?source=purchase`,
         { method: "DELETE" }
       );
-      const data = await res.json().catch(() => ({}));
+      const data = await readJsonBody(res);
       setBusy(false);
       if (!res.ok) {
         setMsgError(true);
-        setMsg(typeof data.error === "string" ? data.error : "Silinemedi");
+        setMsg(jsonErrorMessage(data, "Silinemedi"));
         return;
       }
       setMsgError(false);
@@ -302,11 +303,11 @@ export default function AlimlarPage() {
     }
     setBusy(true);
     const res = await fetch(`/api/purchases/${p._id}`, { method: "DELETE" });
-    const data = await res.json().catch(() => ({}));
+    const data = await readJsonBody(res);
     setBusy(false);
     if (!res.ok) {
       setMsgError(true);
-      setMsg(typeof data.error === "string" ? data.error : "Silinemedi");
+      setMsg(jsonErrorMessage(data, "Silinemedi"));
       return;
     }
     setMsgError(false);
@@ -358,13 +359,11 @@ export default function AlimlarPage() {
           paidBank: bank,
         }),
       });
-      const data = await res.json().catch(() => ({}));
+      const data = await readJsonBody(res);
       setBusy(false);
       if (!res.ok) {
         setMsgError(true);
-        setMsg(
-          typeof data.error === "string" ? data.error : "Güncellenemedi"
-        );
+        setMsg(jsonErrorMessage(data, "Güncellenemedi"));
         return;
       }
       setMsgError(false);
@@ -428,13 +427,11 @@ export default function AlimlarPage() {
           paidBank: bank,
         }),
       });
-      const data = await res.json();
+      const data = await readJsonBody(res);
       setBusy(false);
       if (!res.ok) {
         setMsgError(true);
-        setMsg(
-          typeof data.error === "string" ? data.error : "Güncellenemedi"
-        );
+        setMsg(jsonErrorMessage(data, "Güncellenemedi"));
         return;
       }
       setMsgError(false);
@@ -457,13 +454,11 @@ export default function AlimlarPage() {
         lines,
       }),
     });
-    const data = await res.json();
+    const data = await readJsonBody(res);
     setBusy(false);
     if (!res.ok) {
       setMsgError(true);
-      setMsg(
-        typeof data.error === "string" ? data.error : "Alım kaydedilemedi"
-      );
+      setMsg(jsonErrorMessage(data, "Alım kaydedilemedi"));
       return;
     }
     setMsgError(false);
@@ -500,11 +495,11 @@ export default function AlimlarPage() {
         method: payMethod,
       }),
     });
-    const data = await res.json();
+    const data = await readJsonBody<{ purchase?: PurchaseRow }>(res);
     setPayBusy(false);
     if (!res.ok) {
       setMsgError(true);
-      setMsg(typeof data.error === "string" ? data.error : "Ödeme kaydedilemedi");
+      setMsg(jsonErrorMessage(data, "Ödeme kaydedilemedi"));
       return;
     }
     setMsgError(false);
@@ -512,7 +507,7 @@ export default function AlimlarPage() {
     setPayAmount("");
     setPayDate(todayInputValue());
     setPayMethod("bank");
-    const updated = data.purchase as PurchaseRow | undefined;
+    const updated = data?.purchase;
     if (updated && roundMoney(updated.totalGross - updated.paidAmount) <= 0.0001) {
       setPayPurchaseId("");
     }

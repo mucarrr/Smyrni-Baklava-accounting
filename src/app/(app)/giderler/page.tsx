@@ -18,6 +18,7 @@ import {
   currentMonthInput,
 } from "@/lib/utils";
 import { grossFromNet, roundMoney, vatAmount } from "@/lib/vat";
+import { readJsonBody, jsonErrorMessage } from "@/lib/http";
 
 const CATEGORIES = [
   "kira",
@@ -127,12 +128,14 @@ export default function GiderlerPage() {
 
   async function load() {
     const res = await fetch("/api/expenses");
-    if (res.ok) setItems(await res.json());
+    const data = await readJsonBody<ExpenseRow[]>(res);
+    if (res.ok && data) setItems(data);
   }
 
   async function loadTemplates() {
     const res = await fetch("/api/recurring-expenses");
-    if (res.ok) setTemplates(await res.json());
+    const data = await readJsonBody<RecurringRow[]>(res);
+    if (res.ok && data) setTemplates(data);
   }
 
   /** Sayfa açılınca bu ayın sabit + maaş kayıtlarını eksiksiz yap */
@@ -228,10 +231,12 @@ export default function GiderlerPage() {
         monthlyRecurring: wantRecurring,
       }),
     });
-    const data = await res.json();
+    const data = await readJsonBody<{ error?: string; expense?: ExpenseRow }>(
+      res
+    );
     if (!res.ok) {
       setMsgError(true);
-      setMsg(typeof data.error === "string" ? data.error : "Kaydedilemedi");
+      setMsg(jsonErrorMessage(data, "Kaydedilemedi"));
       return;
     }
     setDescription("");
@@ -374,11 +379,13 @@ export default function GiderlerPage() {
         method: payMethod,
       }),
     });
-    const data = await res.json();
+    const data = await readJsonBody<{ error?: string; expense?: ExpenseRow }>(
+      res
+    );
     setPayBusy(false);
     if (!res.ok) {
       setMsgError(true);
-      setMsg(typeof data.error === "string" ? data.error : "Ödeme kaydedilemedi");
+      setMsg(jsonErrorMessage(data, "Ödeme kaydedilemedi"));
       return;
     }
     setMsgError(false);
@@ -386,7 +393,7 @@ export default function GiderlerPage() {
     setPayAmount("");
     setPayDate(todayInputValue());
     setPayMethod("bank");
-    const updated = data.expense as ExpenseRow | undefined;
+    const updated = data?.expense;
     if (updated) {
       const total = grossFromNet(updated.amountNet, updated.vatRate);
       const rem = roundMoney(total - (updated.paidAmount ?? 0));

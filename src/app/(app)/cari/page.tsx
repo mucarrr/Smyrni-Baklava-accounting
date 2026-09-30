@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/primitives";
 import { formatEur } from "@/lib/utils";
 import { useRegisterShare } from "@/components/share/ShareContext";
+import { readJsonBody } from "@/lib/http";
 
 type Party = {
   _id: string;
@@ -87,7 +88,8 @@ export default function CariPage() {
 
   async function load() {
     const res = await fetch("/api/parties");
-    if (res.ok) setItems(await res.json());
+    const data = await readJsonBody<Party[]>(res);
+    if (res.ok && data) setItems(data);
   }
 
   useEffect(() => {

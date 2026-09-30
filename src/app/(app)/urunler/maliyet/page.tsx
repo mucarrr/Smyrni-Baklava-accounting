@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/primitives";
 import { formatEur } from "@/lib/utils";
 import { useRegisterShare } from "@/components/share/ShareContext";
+import { readJsonBody } from "@/lib/http";
 
 type CostLine = {
   materialId: string;
@@ -44,8 +45,8 @@ export default function UrunMaliyetPage() {
       setMsg("Maliyetler yüklenemedi");
       return;
     }
-    const data = await res.json();
-    setItems(data.items ?? []);
+    const data = await readJsonBody<{ items?: CostRow[] }>(res);
+    setItems(data?.items ?? []);
     setMsg("");
   }
 

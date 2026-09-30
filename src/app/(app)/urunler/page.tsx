@@ -12,6 +12,7 @@ import {
 import { formatEur } from "@/lib/utils";
 import { grossFromNet } from "@/lib/vat";
 import { useRegisterShare } from "@/components/share/ShareContext";
+import { readJsonBody } from "@/lib/http";
 
 const PRODUCT_UNIT_OPTIONS = [
   "büyük tepsi",
@@ -80,12 +81,13 @@ export default function UrunlerPage() {
 
   async function load() {
     const [p, m] = await Promise.all([
-      fetch("/api/products").then((r) => r.json()),
-      fetch("/api/materials").then((r) => r.json()),
+      fetch("/api/products").then((r) => readJsonBody(r)),
+      fetch("/api/materials").then((r) => readJsonBody<Material[]>(r)),
     ]);
-    setProducts(p.products ?? []);
+    const pData = (p ?? {}) as { products?: Product[]; recipes?: Recipe[] };
+    setProducts(pData.products ?? []);
     setRecipes(
-      (p.recipes ?? []).map((r: Recipe) => ({
+      (pData.recipes ?? []).map((r: Recipe) => ({
         ...r,
         productId: String(r.productId),
         lines: (r.lines ?? []).map((l) => ({
@@ -94,7 +96,7 @@ export default function UrunlerPage() {
         })),
       }))
     );
-    setMaterials(m);
+    setMaterials(m ?? []);
   }
 
   useEffect(() => {

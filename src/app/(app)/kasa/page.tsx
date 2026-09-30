@@ -17,6 +17,7 @@ import {
   dateInputToIso,
 } from "@/lib/utils";
 import { useRegisterShare } from "@/components/share/ShareContext";
+import { expectJson, readJsonBody, jsonErrorMessage } from "@/lib/http";
 
 type KasaRow = {
   id: string;
@@ -67,8 +68,7 @@ export default function KasaPage() {
     setError("");
     try {
       const res = await fetch(`/api/kasa?month=${encodeURIComponent(m)}`);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Yüklenemedi");
+      const json = await expectJson<KasaPayload>(res, "Yüklenemedi");
       setData(json);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Hata");
@@ -117,10 +117,10 @@ export default function KasaPage() {
         note: note.trim(),
       }),
     });
-    const json = await res.json();
+    const json = await readJsonBody(res);
     if (!res.ok) {
       setMsgError(true);
-      setMsg(typeof json.error === "string" ? json.error : "Kaydedilemedi");
+      setMsg(jsonErrorMessage(json, "Kaydedilemedi"));
       return;
     }
     setAmount("");

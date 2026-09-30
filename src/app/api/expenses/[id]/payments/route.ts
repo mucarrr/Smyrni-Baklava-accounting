@@ -3,6 +3,7 @@ import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { Expense, Payment } from "@/lib/models/Payment";
+import { Party } from "@/lib/models/Party";
 import { grossFromNet, roundMoney } from "@/lib/vat";
 
 const schema = z.object({

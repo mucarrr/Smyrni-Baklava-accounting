@@ -17,6 +17,7 @@ import {
   currentMonthInput,
 } from "@/lib/utils";
 import { useRegisterShare } from "@/components/share/ShareContext";
+import { readJsonBody, jsonErrorMessage } from "@/lib/http";
 
 type SoldRow = {
   productId: string;
@@ -146,8 +147,8 @@ function ReportBody() {
     const qs = buildQuery(month, partyId, category);
     fetch(`/api/reports/sold-products?${qs}`, { cache: "no-store" })
       .then(async (res) => {
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error ?? "Yüklenemedi");
+        const data = await readJsonBody<Report>(res);
+        if (!res.ok) throw new Error(jsonErrorMessage(data, "Yüklenemedi"));
         setReport(data);
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Hata"))

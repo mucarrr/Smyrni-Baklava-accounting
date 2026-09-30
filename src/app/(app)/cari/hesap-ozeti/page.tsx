@@ -24,6 +24,7 @@ import {
   copyShareText,
   truncateShareText,
 } from "@/components/share/ShareContext";
+import { readJsonBody, jsonErrorMessage } from "@/lib/http";
 
 type Party = { _id: string; name: string; type?: string };
 
@@ -238,7 +239,7 @@ export default function HesapOzetiPage() {
 
   useEffect(() => {
     fetch("/api/parties?type=store,wholesale,wholesale_teo")
-      .then((r) => r.json())
+      .then((r) => readJsonBody(r))
       .then((list) => {
         if (Array.isArray(list)) setParties(list);
       });
@@ -256,10 +257,10 @@ export default function HesapOzetiPage() {
     const qs = new URLSearchParams({ from, to, scope });
     if (scope === "one") qs.set("partyId", partyId);
     const res = await fetch(`/api/parties/statements?${qs}`);
-    const json = await res.json();
+    const json = await readJsonBody<BulkResult>(res);
     setLoading(false);
     if (!res.ok) {
-      setError(typeof json.error === "string" ? json.error : "Yüklenemedi");
+      setError(jsonErrorMessage(json, "Yüklenemedi"));
       return;
     }
     setData(json);

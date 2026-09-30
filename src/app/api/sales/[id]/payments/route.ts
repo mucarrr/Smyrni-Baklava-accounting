@@ -4,6 +4,7 @@ import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { Sale } from "@/lib/models/Sale";
 import { Payment } from "@/lib/models/Payment";
+import { Party } from "@/lib/models/Party";
 import { roundMoney } from "@/lib/vat";
 
 const schema = z.object({

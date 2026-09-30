@@ -21,6 +21,7 @@ import {
   monthInputToIso,
 } from "@/lib/utils";
 import { grossFromNet, vatAmount } from "@/lib/vat";
+import { readJsonBody, jsonErrorMessage } from "@/lib/http";
 
 const MATERIAL_CATEGORY_OPTIONS = [
   "BAKLAVA",
@@ -135,9 +136,12 @@ export default function StokPage() {
       fetch("/api/stock-movements?type=opening,purchase&limit=500"),
       fetch("/api/stock-movements?type=consume&limit=500"),
     ]);
-    if (matRes.ok) setItems(await matRes.json());
-    if (openRes.ok) setOpenings(await openRes.json());
-    if (useRes.ok) setConsumes(await useRes.json());
+    const matData = await readJsonBody<Material[]>(matRes);
+    const openData = await readJsonBody<StockMovement[]>(openRes);
+    const useData = await readJsonBody<StockMovement[]>(useRes);
+    if (matRes.ok && matData) setItems(matData);
+    if (openRes.ok && openData) setOpenings(openData);
+    if (useRes.ok && useData) setConsumes(useData);
   }
 
   useEffect(() => {
@@ -354,10 +358,10 @@ export default function StokPage() {
         note: "Açılış stoğu",
       }),
     });
-    const data = await res.json();
+    const data = await readJsonBody(res);
     if (!res.ok) {
       setMsgError(true);
-      setMsg(data.error ?? "Açılış girilemedi");
+      setMsg(jsonErrorMessage(data, "Açılış girilemedi"));
       return;
     }
     setOpeningMaterialId("");
@@ -430,10 +434,10 @@ export default function StokPage() {
         note: `Manuel kullanım (${month})`,
       }),
     });
-    const data = await res.json();
+    const data = await readJsonBody(res);
     setUsedBusy(null);
     if (!res.ok) {
-      const err = data.error ?? "Kullanım kaydedilemedi";
+      const err = jsonErrorMessage(data, "Kullanım kaydedilemedi");
       setUsedRowError((prev) => ({ ...prev, [rowId]: err }));
       setMsgError(true);
       setMsg(err);
@@ -538,11 +542,11 @@ export default function StokPage() {
           : null,
       }),
     });
-    const data = await res.json();
+    const data = await readJsonBody(res);
     setEditBusy(false);
     if (!res.ok) {
       setMsgError(true);
-      setMsg(data.error ?? "Satır güncellenemedi");
+      setMsg(jsonErrorMessage(data, "Satır güncellenemedi"));
       return;
     }
     setEditingId(null);

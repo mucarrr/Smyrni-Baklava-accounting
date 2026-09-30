@@ -19,6 +19,7 @@ import {
 } from "@/lib/utils";
 import { roundMoney, grossFromNet } from "@/lib/vat";
 import { useRegisterShare } from "@/components/share/ShareContext";
+import { readJsonBody, jsonErrorMessage } from "@/lib/http";
 
 type Party = { _id: string; name: string; type?: string };
 type Product = {
@@ -204,13 +205,14 @@ export default function TepsiPage() {
   async function load() {
     const [partiesRes, productsRes, salesRes] = await Promise.all([
       fetch("/api/parties?type=store,wholesale,wholesale_teo").then((r) =>
-        r.json()
+        readJsonBody(r)
       ),
-      fetch("/api/products").then((r) => r.json()),
-      fetch("/api/sales").then((r) => r.json()),
+      fetch("/api/products").then((r) => readJsonBody(r)),
+      fetch("/api/sales").then((r) => readJsonBody(r)),
     ]);
     setParties(Array.isArray(partiesRes) ? partiesRes : []);
-    setProducts(productsRes.products ?? []);
+    const prodData = (productsRes ?? {}) as { products?: Product[] };
+    setProducts(prodData.products ?? []);
     setSales(Array.isArray(salesRes) ? salesRes : []);
   }
 
@@ -225,11 +227,12 @@ export default function TepsiPage() {
     }
     let cancelled = false;
     fetch(`/api/price-list?partyId=${encodeURIComponent(partyId)}`)
-      .then((r) => r.json())
+      .then((r) => readJsonBody(r))
       .then((json) => {
         if (cancelled) return;
         const map =
-          json && typeof json.prices === "object" && json.prices
+          json && typeof json === "object" && "prices" in json &&
+          typeof json.prices === "object" && json.prices
             ? (json.prices as Record<string, number>)
             : {};
         setPartyPrices(map);
@@ -370,9 +373,9 @@ export default function TepsiPage() {
       : await fetch(`/api/sales/${s._id}`, { method: "DELETE" });
     setBusyId(null);
     if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
+      const data = await readJsonBody(res);
       setMsgError(true);
-      setMsg(typeof data.error === "string" ? data.error : "Silinemedi");
+      setMsg(jsonErrorMessage(data, "Silinemedi"));
       return;
     }
     if (editingId === s._id || editingOpeningId === s._id) resetForm();
@@ -406,11 +409,11 @@ export default function TepsiPage() {
         paymentDate: paid > 0 ? dateInputToIso(openingPayDate) : undefined,
       }),
     });
-    const data = await res.json().catch(() => ({}));
+    const data = await readJsonBody(res);
     setBusy(false);
     if (!res.ok) {
       setMsgError(true);
-      setMsg(typeof data.error === "string" ? data.error : "Güncellenemedi");
+      setMsg(jsonErrorMessage(data, "Güncellenemedi"));
       return;
     }
     setMsgError(false);
@@ -454,18 +457,18 @@ export default function TepsiPage() {
             : {}),
         }),
       });
-      const data = await res.json();
+      const data = await readJsonBody<{ error?: string; totalRevenue?: number }>(
+        res
+      );
       setBusy(false);
       if (!res.ok) {
         setMsgError(true);
-        setMsg(
-          typeof data.error === "string" ? data.error : "Güncellenemedi"
-        );
+        setMsg(jsonErrorMessage(data, "Güncellenemedi"));
         return;
       }
       setMsgError(false);
       setMsg(
-        `Güncellendi — ${invoiced ? "brüt" : "faturasız"} ${formatEur(data.totalRevenue ?? 0)}`
+        `Güncellendi — ${invoiced ? "brüt" : "faturasız"} ${formatEur(data?.totalRevenue ?? 0)}`
       );
       setPartyPrices((prev) => {
         const next = { ...prev };
@@ -494,16 +497,18 @@ export default function TepsiPage() {
         lines: payloadLines,
       }),
     });
-    const data = await res.json();
+    const data = await readJsonBody<{ error?: string; totalRevenue?: number }>(
+      res
+    );
     setBusy(false);
     if (!res.ok) {
       setMsgError(true);
-      setMsg(typeof data.error === "string" ? data.error : "Kayıt başarısız");
+      setMsg(jsonErrorMessage(data, "Kayıt başarısız"));
       return;
     }
     setMsgError(false);
     setMsg(
-      `Kaydedildi — ${payloadLines.length} ürün · ${invoiced ? "brüt" : "faturasız"} ${formatEur(data.totalRevenue)}`
+      `Kaydedildi — ${payloadLines.length} ürün · ${invoiced ? "brüt" : "faturasız"} ${formatEur(data?.totalRevenue ?? 0)}`
     );
     setPartyPrices((prev) => {
       const next = { ...prev };
@@ -546,19 +551,17 @@ export default function TepsiPage() {
         method: payMethod,
       }),
     });
-    const data = await res.json();
+    const data = await readJsonBody<{ error?: string; sale?: Sale }>(res);
     setPayBusy(false);
     if (!res.ok) {
       setMsgError(true);
-      setMsg(
-        typeof data.error === "string" ? data.error : "Tahsilat kaydedilemedi"
-      );
+      setMsg(jsonErrorMessage(data, "Tahsilat kaydedilemedi"));
       return;
     }
     setMsgError(false);
     setMsg("Tahsilat kaydedildi");
     setPayAmount("");
-    const updated = data.sale as Sale | undefined;
+    const updated = data?.sale;
     if (
       updated &&
       roundMoney(updated.totalRevenue - (updated.paidAmount ?? 0)) <= 0.0001

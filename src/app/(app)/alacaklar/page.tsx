@@ -18,6 +18,7 @@ import {
   toDateInputValue,
 } from "@/lib/utils";
 import { useRegisterShare } from "@/components/share/ShareContext";
+import { readJsonBody, jsonErrorMessage } from "@/lib/http";
 
 type Party = { _id: string; name: string; type?: string };
 
@@ -101,12 +102,9 @@ export default function AlacaklarPage() {
     setLoading(true);
     return fetch("/api/receivables")
       .then(async (res) => {
-        const json = await res.json().catch(() => null);
+        const json = await readJsonBody<Payload>(res);
         if (!res.ok) {
-          throw new Error(
-            (json && typeof json.error === "string" && json.error) ||
-              "Alacaklar yüklenemedi"
-          );
+          throw new Error(jsonErrorMessage(json, "Alacaklar yüklenemedi"));
         }
         if (!json) throw new Error("Alacaklar yüklenemedi");
         setData(json);
@@ -120,7 +118,7 @@ export default function AlacaklarPage() {
     load();
     fetch("/api/parties?type=store,wholesale,wholesale_teo")
       .then(async (r) => {
-        const list = await r.json().catch(() => null);
+        const list = await readJsonBody(r);
         if (Array.isArray(list)) setParties(list);
       })
       .catch(() => {});
@@ -190,11 +188,11 @@ export default function AlacaklarPage() {
     const res = await fetch(`/api/receivables/opening/${s.id}`, {
       method: "DELETE",
     });
-    const json = await res.json().catch(() => ({}));
+    const json = await readJsonBody(res);
     setBusy(false);
     if (!res.ok) {
       setMsgError(true);
-      setMsg(typeof json.error === "string" ? json.error : "Silinemedi");
+      setMsg(jsonErrorMessage(json, "Silinemedi"));
       return;
     }
     if (editingId === s.id) resetForm();
@@ -227,11 +225,11 @@ export default function AlacaklarPage() {
           paymentMethod: paid > 0 ? payMethod : undefined,
         }),
       });
-      const json = await res.json().catch(() => ({}));
+      const json = await readJsonBody(res);
       setBusy(false);
       if (!res.ok) {
         setMsgError(true);
-        setMsg(typeof json.error === "string" ? json.error : "Güncellenemedi");
+        setMsg(jsonErrorMessage(json, "Güncellenemedi"));
         return;
       }
       setMsgError(false);
@@ -260,11 +258,11 @@ export default function AlacaklarPage() {
         paymentMethod: paid > 0 ? payMethod : undefined,
       }),
     });
-    const json = await res.json().catch(() => ({}));
+    const json = await readJsonBody(res);
     setBusy(false);
     if (!res.ok) {
       setMsgError(true);
-      setMsg(typeof json.error === "string" ? json.error : "Kaydedilemedi");
+      setMsg(jsonErrorMessage(json, "Kaydedilemedi"));
       return;
     }
     setMsgError(false);

@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { Party } from "@/lib/models/Party";
 import { Sale } from "@/lib/models/Sale";
 import { Payment } from "@/lib/models/Payment";
+import { Product } from "@/lib/models/Product";
 import { roundMoney, grossFromNet } from "@/lib/vat";
 
 export const PARTY_TYPE_LABEL: Record<string, string> = {

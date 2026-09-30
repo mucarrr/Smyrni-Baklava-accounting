@@ -4,6 +4,9 @@ import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { applyStockMovement } from "@/lib/stock";
 import { StockMovement } from "@/lib/models/StockMovement";
+import { Material } from "@/lib/models/Material";
+import { Party } from "@/lib/models/Party";
+import { Purchase } from "@/lib/models/Purchase";
 
 const schema = z.object({
   materialId: z.string().min(1),

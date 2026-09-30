@@ -8,6 +8,7 @@ import {
   EXPENSE_METHODS,
 } from "@/lib/models/Payment";
 import { RecurringExpense } from "@/lib/models/RecurringExpense";
+import { Party } from "@/lib/models/Party";
 
 /** Elektrik/su/doğalgaz/maaş otomatik aylığa alınmaz */
 const NO_RECURRING = new Set(["elektrik", "su", "doğalgaz", "maaş"]);

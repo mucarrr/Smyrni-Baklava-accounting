@@ -18,6 +18,7 @@ import {
   toDateInputValue,
 } from "@/lib/utils";
 import { useRegisterShare } from "@/components/share/ShareContext";
+import { readJsonBody, jsonErrorMessage } from "@/lib/http";
 
 type Party = { _id: string; name: string; type?: string };
 
@@ -111,8 +112,8 @@ export default function BorclarPage() {
     setLoading(true);
     return fetch("/api/debts")
       .then(async (res) => {
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error ?? "Yüklenemedi");
+        const json = await readJsonBody<DebtsPayload>(res);
+        if (!res.ok) throw new Error(jsonErrorMessage(json, "Yüklenemedi"));
         setData(json);
         setError("");
       })
@@ -123,7 +124,7 @@ export default function BorclarPage() {
   useEffect(() => {
     load();
     fetch("/api/parties?type=supplier")
-      .then((r) => r.json())
+      .then((r) => readJsonBody(r))
       .then((list) => {
         if (Array.isArray(list)) setSuppliers(list);
       });
@@ -220,11 +221,11 @@ export default function BorclarPage() {
       `/api/debts/opening/${id}?source=${source}`,
       { method: "DELETE" }
     );
-    const json = await res.json().catch(() => ({}));
+    const json = await readJsonBody(res);
     setBusy(false);
     if (!res.ok) {
       setMsgError(true);
-      setMsg(typeof json.error === "string" ? json.error : "Silinemedi");
+      setMsg(jsonErrorMessage(json, "Silinemedi"));
       return;
     }
     if (editingId === id) resetForm();
@@ -275,11 +276,11 @@ export default function BorclarPage() {
               }
         ),
       });
-      const json = await res.json().catch(() => ({}));
+      const json = await readJsonBody(res);
       setBusy(false);
       if (!res.ok) {
         setMsgError(true);
-        setMsg(typeof json.error === "string" ? json.error : "Güncellenemedi");
+        setMsg(jsonErrorMessage(json, "Güncellenemedi"));
         return;
       }
       setMsgError(false);
@@ -323,11 +324,11 @@ export default function BorclarPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const json = await res.json().catch(() => ({}));
+    const json = await readJsonBody(res);
     setBusy(false);
     if (!res.ok) {
       setMsgError(true);
-      setMsg(typeof json.error === "string" ? json.error : "Kaydedilemedi");
+      setMsg(jsonErrorMessage(json, "Kaydedilemedi"));
       return;
     }
     setMsgError(false);

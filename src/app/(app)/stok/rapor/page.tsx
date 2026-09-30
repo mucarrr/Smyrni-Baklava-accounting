@@ -17,6 +17,7 @@ import {
   formatDateTr,
   currentMonthInput,
 } from "@/lib/utils";
+import { readJsonBody, jsonErrorMessage } from "@/lib/http";
 
 type ReportRow = {
   _id: string;
@@ -66,9 +67,9 @@ function ReportBody() {
     setError("");
     fetch(`/api/stock/monthly-report?month=${encodeURIComponent(month)}`)
       .then(async (res) => {
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error ?? "Yüklenemedi");
-        setReport(data);
+        const data = await readJsonBody<Report>(res);
+        if (!res.ok) throw new Error(jsonErrorMessage(data, "Yüklenemedi"));
+        if (data) setReport(data);
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Hata"))
       .finally(() => setLoading(false));

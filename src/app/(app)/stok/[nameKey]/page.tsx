@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { PageHeader, Panel } from "@/components/ui/primitives";
 import { formatEur, formatQty, formatDateTr } from "@/lib/utils";
+import { readJsonBody, jsonErrorMessage } from "@/lib/http";
 
 type MonthUse = {
   month: string;
@@ -57,9 +58,9 @@ export default function StokDetayPage() {
     if (!nameKey) return;
     fetch(`/api/stock/by-name?name=${encodeURIComponent(nameKey)}`)
       .then(async (res) => {
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error ?? "Yüklenemedi");
-        setStats(data);
+        const data = await readJsonBody<Stats>(res);
+        if (!res.ok) throw new Error(jsonErrorMessage(data, "Yüklenemedi"));
+        if (data) setStats(data);
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Hata"));
   }, [nameKey]);

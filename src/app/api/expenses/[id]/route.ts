@@ -7,6 +7,7 @@ import {
   EXPENSE_KINDS,
   EXPENSE_METHODS,
 } from "@/lib/models/Payment";
+import { Party } from "@/lib/models/Party";
 
 const updateSchema = z.object({
   kind: z.enum(EXPENSE_KINDS).optional(),
