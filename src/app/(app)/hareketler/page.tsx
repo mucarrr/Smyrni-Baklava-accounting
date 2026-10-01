@@ -15,6 +15,7 @@ const KIND_CLASS: Record<ActivityKind, string> = {
   payment: "bg-amber-50 text-amber-900",
   expense: "bg-rose-50 text-rose-800",
   stock: "bg-stone-100 text-stone-700",
+  deletion: "bg-red-100 text-red-800",
 };
 
 function formatAt(d: Date): string {
@@ -41,7 +42,7 @@ export default async function HareketlerPage() {
     <div>
       <PageHeader
         title="Son hareketler"
-        description="Sisteme girilen son 100 kayıt (satış, alım, tahsilat/ödeme, gider, manuel stok). Kim yaptı bilgisi yok."
+        description="Sisteme girilen ve silinen son 100 kayıt (satış, alım, tahsilat/ödeme, gider, stok). Kim yaptı bilgisi yok."
       />
 
       {error ? (
@@ -71,7 +72,7 @@ export default async function HareketlerPage() {
                       </span>
                       <Link
                         href={item.href}
-                        className="font-medium hover:text-(--accent) hover:underline"
+                        className={`font-medium hover:text-(--accent) hover:underline ${item.kind === "deletion" ? "line-through opacity-80" : ""}`}
                       >
                         {item.title}
                       </Link>
@@ -99,8 +100,8 @@ export default async function HareketlerPage() {
 
       {items.length > 0 ? (
         <p className="mt-3 text-xs text-(--muted)">
-          Sıra: kaydın sisteme yazılma zamanı (createdAt). Silinen kayıtlar
-          görünmez.
+          Sıra: kaydın yazılma / silinme zamanı. Silinenler kırmızı “Silindi”
+          etiketiyle görünür.
         </p>
       ) : null}
     </div>

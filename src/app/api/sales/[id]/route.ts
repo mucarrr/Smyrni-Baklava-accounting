@@ -10,6 +10,7 @@ import { Party } from "@/lib/models/Party";
 import { Product } from "@/lib/models/Product";
 import { buildSaleLines, rememberPartyPrices } from "@/lib/sales";
 import { roundMoney } from "@/lib/vat";
+import { logDeletion } from "@/lib/activity-log";
 
 const lineSchema = z.object({
   productId: z.string().min(1),
@@ -146,10 +147,23 @@ export async function DELETE(
   const { id } = await params;
   try {
     await connectDb();
-    const sale = await Sale.findById(id);
+    const sale = await Sale.findById(id).populate("partyId", "name");
     if (!sale) {
       return NextResponse.json({ error: "Satış bulunamadı" }, { status: 404 });
     }
+
+    const party =
+      sale.partyId && typeof sale.partyId === "object" && "name" in sale.partyId
+        ? String((sale.partyId as { name?: string }).name ?? "—")
+        : "—";
+    await logDeletion({
+      entityKind: "sale",
+      title: party,
+      detail: sale.isOpening ? "açılış alacağı" : "tepsi satışı",
+      amount: sale.totalRevenue ?? 0,
+      href: "/tepsi",
+      entityDate: sale.date,
+    });
 
     /** Stok düşümü varsa geri al */
     const movs = await StockMovement.find({ saleId: id }).lean();

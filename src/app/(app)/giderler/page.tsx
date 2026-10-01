@@ -66,6 +66,7 @@ type ExpenseRow = {
   date: string;
   method: string;
   paidAmount?: number;
+  isOpening?: boolean;
 };
 
 type RecurringRow = {
@@ -108,6 +109,15 @@ export default function GiderlerPage() {
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState("bank");
   const [payBusy, setPayBusy] = useState(false);
+
+  const [openCategory, setOpenCategory] = useState<string>("elektrik");
+  const [openCustomCategory, setOpenCustomCategory] = useState("");
+  const [openDate, setOpenDate] = useState(todayInputValue());
+  const [openAmount, setOpenAmount] = useState("");
+  const [openPaid, setOpenPaid] = useState("");
+  const [openPayMethod, setOpenPayMethod] = useState("bank");
+  const [openNote, setOpenNote] = useState("");
+  const [openBusy, setOpenBusy] = useState(false);
 
   const category =
     categorySelect === NEW_CATEGORY
@@ -172,6 +182,7 @@ export default function GiderlerPage() {
     const m = now.getMonth();
     let gross = 0;
     for (const e of items) {
+      if (e.isOpening) continue;
       const d = new Date(e.date);
       if (d.getFullYear() === y && d.getMonth() === m) {
         gross += grossFromNet(e.amountNet, e.vatRate);
@@ -313,9 +324,21 @@ export default function GiderlerPage() {
   }
 
   async function removeExpense(row: ExpenseRow) {
-    if (!window.confirm(`${row.category} gideri silinsin mi?`)) return;
+    if (
+      !window.confirm(
+        row.isOpening
+          ? `${row.category} açılış borcu silinsin mi?`
+          : `${row.category} gideri silinsin mi?`
+      )
+    ) {
+      return;
+    }
     setBusyId(row._id);
-    const res = await fetch(`/api/expenses/${row._id}`, { method: "DELETE" });
+    const res = row.isOpening
+      ? await fetch(`/api/debts/opening/${row._id}?source=expense`, {
+          method: "DELETE",
+        })
+      : await fetch(`/api/expenses/${row._id}`, { method: "DELETE" });
     setBusyId(null);
     if (!res.ok) {
       setMsgError(true);
@@ -324,7 +347,7 @@ export default function GiderlerPage() {
     }
     if (editingId === row._id) setEditingId(null);
     setMsgError(false);
-    setMsg("Gider silindi");
+    setMsg(row.isOpening ? "Açılış borcu silindi" : "Gider silindi");
     load();
   }
 
@@ -347,6 +370,59 @@ export default function GiderlerPage() {
     setMsgError(false);
     setMsg("Aylık otomatik ekleme kapatıldı");
     loadTemplates();
+  }
+
+  async function submitOpening(e: React.FormEvent) {
+    e.preventDefault();
+    const cat =
+      openCategory === NEW_CATEGORY
+        ? openCustomCategory.trim()
+        : openCategory;
+    const amt = Number(openAmount);
+    if (!cat) {
+      setMsgError(true);
+      setMsg("Kategori seç");
+      return;
+    }
+    if (!(amt > 0)) {
+      setMsgError(true);
+      setMsg("Açılış tutarı zorunlu");
+      return;
+    }
+    const paid = Math.max(0, Number(openPaid) || 0);
+    if (paid > amt + 0.0001) {
+      setMsgError(true);
+      setMsg("Ödeme borçtan büyük olamaz");
+      return;
+    }
+    setOpenBusy(true);
+    const res = await fetch("/api/debts/opening", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: "expense",
+        date: dateInputToIso(openDate),
+        amount: amt,
+        category: cat,
+        note: openNote.trim() || undefined,
+        paidAmount: paid > 0 ? paid : undefined,
+        paymentMethod: paid > 0 ? openPayMethod : undefined,
+      }),
+    });
+    const data = await readJsonBody(res);
+    setOpenBusy(false);
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg(jsonErrorMessage(data, "Açılış kaydedilemedi"));
+      return;
+    }
+    setOpenAmount("");
+    setOpenPaid("");
+    setOpenNote("");
+    setOpenCustomCategory("");
+    setMsgError(false);
+    setMsg(`Açılış gider borcu kaydedildi — ${cat} · ${formatEur(amt)}`);
+    load();
   }
 
   async function submitPayment(e: React.FormEvent) {
@@ -406,7 +482,7 @@ export default function GiderlerPage() {
     <div>
       <PageHeader
         title="Sabit giderler"
-        description="Gider = borç. Ödeme tarih + tutar ile manuel girilir. Kira için ‘her ay otomatik’ işaretlenebilir."
+        description="Gider = borç. Geçmiş açık borçlar için açılış bakiyesi; ödeme tarih + tutar ile. Kira için ‘her ay otomatik’ işaretlenebilir."
         actions={
           <div className="text-right text-sm">
             <div className="text-(--muted)">Açık gider borcu</div>
@@ -424,6 +500,105 @@ export default function GiderlerPage() {
           {msg}
         </p>
       ) : null}
+
+      <Panel className="mb-4">
+        <h3 className="mb-1 font-medium">Açılış bakiyesi (geçmiş borç)</h3>
+        <p className="mb-3 text-sm text-(--muted)">
+          Elektrik, kira vb. sisteme geçmeden önceki açık borçlar. Kar-zarara
+          yazılmaz; borç ve ödemeye girer.
+        </p>
+        <form
+          onSubmit={submitOpening}
+          className="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
+        >
+          <Field label="Kategori">
+            <select
+              className={inputClass}
+              value={openCategory}
+              onChange={(e) => {
+                setOpenCategory(e.target.value);
+                if (e.target.value !== NEW_CATEGORY) setOpenCustomCategory("");
+              }}
+              required
+            >
+              {categoryOptions
+                .filter((c) => c.toLowerCase() !== "maaş")
+                .map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              <option value={NEW_CATEGORY}>+ Yeni kategori…</option>
+            </select>
+          </Field>
+          {openCategory === NEW_CATEGORY ? (
+            <Field label="Yeni kategori adı">
+              <input
+                className={inputClass}
+                value={openCustomCategory}
+                onChange={(e) => setOpenCustomCategory(e.target.value)}
+                placeholder="örn. reklam"
+                required
+              />
+            </Field>
+          ) : null}
+          <Field label="Tarih">
+            <input
+              className={inputClass}
+              type="date"
+              value={openDate}
+              onChange={(e) => setOpenDate(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Borç tutarı (EUR)">
+            <input
+              className={inputClass}
+              type="number"
+              step="any"
+              min="0"
+              value={openAmount}
+              onChange={(e) => setOpenAmount(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Peşin ödeme (opsiyonel)">
+            <input
+              className={inputClass}
+              type="number"
+              step="any"
+              min="0"
+              value={openPaid}
+              onChange={(e) => setOpenPaid(e.target.value)}
+              placeholder="0"
+            />
+          </Field>
+          <Field label="Ödeme yöntemi">
+            <select
+              className={inputClass}
+              value={openPayMethod}
+              onChange={(e) => setOpenPayMethod(e.target.value)}
+              disabled={!(Number(openPaid) > 0)}
+            >
+              <option value="cash">Nakit</option>
+              <option value="bank">Banka</option>
+            </select>
+          </Field>
+          <Field label="Not">
+            <input
+              className={inputClass}
+              value={openNote}
+              onChange={(e) => setOpenNote(e.target.value)}
+              placeholder="Açılış borcu"
+            />
+          </Field>
+          <div className="flex items-end lg:col-span-3">
+            <button className={btnPrimary} type="submit" disabled={openBusy}>
+              {openBusy ? "Kaydediliyor…" : "Açılış borcunu kaydet"}
+            </button>
+          </div>
+        </form>
+      </Panel>
 
       <Panel className="mb-4">
         <h3 className="mb-3 font-medium">Gider girişi</h3>
@@ -765,7 +940,14 @@ export default function GiderlerPage() {
                         ) : null}
                       </div>
                     ) : (
-                      row.category
+                      <>
+                        {row.category}
+                        {row.isOpening ? (
+                          <span className="ml-1 text-xs text-(--muted)">
+                            (açılış)
+                          </span>
+                        ) : null}
+                      </>
                     )}
                   </td>
                   <td className="py-2 align-middle">
@@ -864,8 +1046,13 @@ export default function GiderlerPage() {
                         <button
                           type="button"
                           className={`${btnGhost} px-2 py-1 text-xs`}
-                          disabled={busyId === row._id}
+                          disabled={busyId === row._id || Boolean(row.isOpening)}
                           onClick={() => startEdit(row)}
+                          title={
+                            row.isOpening
+                              ? "Açılış borcu Borçlar’dan düzenlenir"
+                              : undefined
+                          }
                         >
                           Düzenle
                         </button>

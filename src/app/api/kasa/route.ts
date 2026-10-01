@@ -3,9 +3,6 @@ import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { Payment } from "@/lib/models/Payment";
-import { Party } from "@/lib/models/Party";
-import { Purchase } from "@/lib/models/Purchase";
-import { Sale } from "@/lib/models/Sale";
 import { roundMoney } from "@/lib/vat";
 import { currentMonthInput } from "@/lib/utils";
 
@@ -31,7 +28,32 @@ const createSchema = z.object({
   partyId: z.string().optional(),
 });
 
-/** Ay bazında kasa: gelir / gider × nakit / banka */
+type LeanPayment = {
+  _id: unknown;
+  amount?: number;
+  method?: string;
+  direction?: string;
+  date: Date;
+  note?: string;
+  isOpening?: boolean;
+  partyId?: unknown;
+  purchaseId?: unknown;
+  expenseId?: unknown;
+  saleId?: unknown;
+};
+
+function signedCash(p: LeanPayment) {
+  const amount = roundMoney(p.amount ?? 0);
+  const method = p.method === "bank" ? "bank" : "cash";
+  const direction = p.direction === "receive" ? "receive" : "pay";
+  const sign = direction === "receive" ? 1 : -1;
+  return {
+    cash: method === "cash" ? sign * amount : 0,
+    bank: method === "bank" ? sign * amount : 0,
+  };
+}
+
+/** Ay bazında kasa: gelir / gider × nakit / banka + açılış / bakiye */
 export async function GET(req: Request) {
   const { error } = await requireSession();
   if (error) return error;
@@ -45,15 +67,24 @@ export async function GET(req: Request) {
   const { start, end } = monthBounds(month);
   await connectDb();
 
-  const payments = await Payment.find({
-    date: { $gte: start, $lt: end },
-  })
-    .sort({ date: 1, createdAt: 1 })
-    .populate("partyId", "name")
-    .populate("purchaseId", "invoiceNo")
-    .populate("expenseId", "category description")
-    .populate("saleId")
-    .lean();
+  const [before, payments] = await Promise.all([
+    Payment.find({ date: { $lt: start } }).lean() as Promise<LeanPayment[]>,
+    Payment.find({ date: { $gte: start, $lt: end } })
+      .sort({ date: 1, createdAt: 1 })
+      .populate("partyId", "name")
+      .populate("purchaseId", "invoiceNo")
+      .populate("expenseId", "category description")
+      .populate("saleId")
+      .lean() as Promise<LeanPayment[]>,
+  ]);
+
+  let openingNakit = 0;
+  let openingBanka = 0;
+  for (const p of before) {
+    const s = signedCash(p);
+    openingNakit = roundMoney(openingNakit + s.cash);
+    openingBanka = roundMoney(openingBanka + s.bank);
+  }
 
   type Row = {
     id: string;
@@ -62,6 +93,7 @@ export async function GET(req: Request) {
     direction: "pay" | "receive";
     method: "cash" | "bank";
     amount: number;
+    isOpening: boolean;
     gelirNakit: number;
     gelirBanka: number;
     giderNakit: number;
@@ -72,6 +104,7 @@ export async function GET(req: Request) {
     const amount = roundMoney(p.amount ?? 0);
     const method = (p.method === "bank" ? "bank" : "cash") as "cash" | "bank";
     const direction = p.direction === "receive" ? "receive" : "pay";
+    const isOpening = Boolean(p.isOpening);
     const party =
       p.partyId && typeof p.partyId === "object" && "name" in p.partyId
         ? String((p.partyId as { name?: string }).name ?? "")
@@ -89,7 +122,12 @@ export async function GET(req: Request) {
 
     let note = (p.note || "").trim();
     if (!note) {
-      if (expense) {
+      if (isOpening) {
+        note =
+          method === "bank"
+            ? "Açılış bakiyesi (banka)"
+            : "Açılış bakiyesi (nakit)";
+      } else if (expense) {
         note = `Gider · ${expense.category ?? ""}${expense.description ? ` · ${expense.description}` : ""}`;
       } else if (purchase) {
         note = `Alım ödemesi${purchase ? ` · ${purchase}` : ""}`;
@@ -101,6 +139,9 @@ export async function GET(req: Request) {
     }
     if (party) note = `${note} · ${party}`;
 
+    const asGelir = direction === "receive" && !isOpening;
+    const asGider = direction === "pay";
+
     return {
       id: String(p._id),
       date: new Date(p.date).toISOString(),
@@ -108,12 +149,24 @@ export async function GET(req: Request) {
       direction,
       method,
       amount,
-      gelirNakit: direction === "receive" && method === "cash" ? amount : 0,
-      gelirBanka: direction === "receive" && method === "bank" ? amount : 0,
-      giderNakit: direction === "pay" && method === "cash" ? amount : 0,
-      giderBanka: direction === "pay" && method === "bank" ? amount : 0,
+      isOpening,
+      gelirNakit: asGelir && method === "cash" ? amount : 0,
+      gelirBanka: asGelir && method === "bank" ? amount : 0,
+      giderNakit: asGider && method === "cash" ? amount : 0,
+      giderBanka: asGider && method === "bank" ? amount : 0,
     };
   });
+
+  const periodOpeningNakit = roundMoney(
+    payments
+      .filter((p) => p.isOpening && p.method !== "bank")
+      .reduce((s, p) => s + roundMoney(p.amount ?? 0), 0)
+  );
+  const periodOpeningBanka = roundMoney(
+    payments
+      .filter((p) => p.isOpening && p.method === "bank")
+      .reduce((s, p) => s + roundMoney(p.amount ?? 0), 0)
+  );
 
   const totals = {
     gelirNakit: roundMoney(rows.reduce((s, r) => s + r.gelirNakit, 0)),
@@ -123,6 +176,17 @@ export async function GET(req: Request) {
   };
   const gelirToplam = roundMoney(totals.gelirNakit + totals.gelirBanka);
   const giderToplam = roundMoney(totals.giderNakit + totals.giderBanka);
+  const netNakit = roundMoney(totals.gelirNakit - totals.giderNakit);
+  const netBanka = roundMoney(totals.gelirBanka - totals.giderBanka);
+
+  const baslangicNakit = openingNakit;
+  const baslangicBanka = openingBanka;
+  const kapanisNakit = roundMoney(
+    baslangicNakit + periodOpeningNakit + netNakit
+  );
+  const kapanisBanka = roundMoney(
+    baslangicBanka + periodOpeningBanka + netBanka
+  );
 
   const label = start.toLocaleDateString("tr-TR", {
     month: "long",
@@ -138,9 +202,16 @@ export async function GET(req: Request) {
       ...totals,
       gelirToplam,
       giderToplam,
-      netNakit: roundMoney(totals.gelirNakit - totals.giderNakit),
-      netBanka: roundMoney(totals.gelirBanka - totals.giderBanka),
+      netNakit,
+      netBanka,
       net: roundMoney(gelirToplam - giderToplam),
+      baslangicNakit,
+      baslangicBanka,
+      acilisNakit: periodOpeningNakit,
+      acilisBanka: periodOpeningBanka,
+      kapanisNakit,
+      kapanisBanka,
+      kapanis: roundMoney(kapanisNakit + kapanisBanka),
     },
   });
 }
@@ -166,6 +237,7 @@ export async function POST(req: Request) {
       data.note?.trim() ||
       (data.direction === "receive" ? "Kasa tahsilat" : "Kasa ödeme"),
     partyId: data.partyId || undefined,
+    isOpening: false,
   });
 
   return NextResponse.json(item, { status: 201 });

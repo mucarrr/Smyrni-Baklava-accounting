@@ -3,6 +3,7 @@ import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { Party, PARTY_TYPES } from "@/lib/models/Party";
+import { logDeletion } from "@/lib/activity-log";
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
@@ -64,6 +65,16 @@ export async function DELETE(
 
   const { id } = await params;
   await connectDb();
+  const existing = await Party.findById(id).lean();
+  if (!existing) {
+    return NextResponse.json({ error: "Cari bulunamadı" }, { status: 404 });
+  }
+  await logDeletion({
+    entityKind: "party",
+    title: existing.name,
+    detail: existing.type || "cari",
+    href: "/cari",
+  });
   const item = await Party.findByIdAndUpdate(
     id,
     { active: false },

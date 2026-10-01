@@ -6,7 +6,17 @@ import { Expense, Payment } from "@/lib/models/Payment";
 import { Party } from "@/lib/models/Party";
 import { grossFromNet, roundMoney } from "@/lib/vat";
 
-/** Tüm açık borçlar: tedarikçi + sabit gider */
+type PartyPop = {
+  _id?: unknown;
+  name?: string;
+  type?: string;
+};
+
+function formatPlain(n: number) {
+  return `${n.toFixed(2)} EUR`;
+}
+
+/** Tüm açık borçlar: tedarikçi + şahıs + sabit gider */
 export async function GET() {
   const { error } = await requireSession();
   if (error) return error;
@@ -17,12 +27,12 @@ export async function GET() {
     Purchase.find()
       .sort({ date: -1 })
       .limit(300)
-      .populate("partyId", "name")
+      .populate("partyId", "name type")
       .lean(),
     Expense.find()
       .sort({ date: -1 })
       .limit(300)
-      .populate("partyId", "name")
+      .populate("partyId", "name type")
       .lean(),
     Party.find({ type: "staff", active: true }).sort({ name: 1 }).lean(),
   ]);
@@ -46,15 +56,16 @@ export async function GET() {
     }
   }
 
-  const supplierInvoices = purchases
+  const purchaseRows = purchases
     .map((p) => {
       const total = roundMoney(p.totalGross ?? 0);
       const paid = roundMoney(p.paidAmount ?? 0);
       const remaining = roundMoney(total - paid);
       const party =
         p.partyId && typeof p.partyId === "object" && "name" in p.partyId
-          ? (p.partyId as { _id?: unknown; name?: string })
+          ? (p.partyId as PartyPop)
           : null;
+      const partyType = party?.type === "person" ? "person" : "supplier";
       const id = String(p._id);
       return {
         id,
@@ -62,6 +73,7 @@ export async function GET() {
         date: p.date,
         partyName: party?.name ?? "—",
         partyId: party?._id ? String(party._id) : "",
+        partyType,
         detail: p.isOpening
           ? "Açılış borcu"
           : (p.invoiceNo || "").trim() || "Faturasız",
@@ -75,25 +87,35 @@ export async function GET() {
     })
     .filter((x) => x.remaining > 0.0001);
 
-  const supplierByParty = new Map<
-    string,
-    { partyName: string; total: number; paid: number; remaining: number }
-  >();
-  for (const row of supplierInvoices) {
-    const key = row.partyId || row.partyName;
-    const cur = supplierByParty.get(key) ?? {
-      partyName: row.partyName,
-      total: 0,
-      paid: 0,
-      remaining: 0,
-    };
-    cur.total = roundMoney(cur.total + row.total);
-    cur.paid = roundMoney(cur.paid + row.paid);
-    cur.remaining = roundMoney(cur.remaining + row.remaining);
-    supplierByParty.set(key, cur);
+  const supplierInvoices = purchaseRows.filter((r) => r.partyType === "supplier");
+  const personInvoices = purchaseRows.filter((r) => r.partyType === "person");
+
+  function balancesFor(
+    rows: typeof purchaseRows
+  ): { partyName: string; total: number; paid: number; remaining: number }[] {
+    const byParty = new Map<
+      string,
+      { partyName: string; total: number; paid: number; remaining: number }
+    >();
+    for (const row of rows) {
+      const key = row.partyId || row.partyName;
+      const cur = byParty.get(key) ?? {
+        partyName: row.partyName,
+        total: 0,
+        paid: 0,
+        remaining: 0,
+      };
+      cur.total = roundMoney(cur.total + row.total);
+      cur.paid = roundMoney(cur.paid + row.paid);
+      cur.remaining = roundMoney(cur.remaining + row.remaining);
+      byParty.set(key, cur);
+    }
+    return Array.from(byParty.values()).sort((a, b) =>
+      a.partyName.localeCompare(b.partyName, "tr")
+    );
   }
 
-  const expenseDebts = expenses
+  const expenseRows = expenses
     .map((e) => {
       const net = e.amountNet ?? 0;
       const rate = e.vatRate ?? 0;
@@ -102,17 +124,21 @@ export async function GET() {
       const remaining = roundMoney(total - paid);
       const party =
         e.partyId && typeof e.partyId === "object" && "name" in e.partyId
-          ? (e.partyId as { name?: string }).name
-          : "";
+          ? (e.partyId as { _id?: unknown; name?: string; type?: string })
+          : null;
+      const isStaff = party?.type === "staff";
       return {
         id: String(e._id),
         source: "expense" as const,
         date: e.date,
         category: e.category,
         description: e.isOpening
-          ? e.description || "Açılış gider borcu"
+          ? e.description ||
+            (isStaff ? "Açılış personel borcu" : "Açılış gider borcu")
           : e.description || "",
-        partyName: party || "",
+        partyId: party?._id ? String(party._id) : "",
+        partyName: party?.name || "",
+        partyType: party?.type || "",
         method: e.method,
         isOpening: Boolean(e.isOpening),
         total,
@@ -122,9 +148,33 @@ export async function GET() {
     })
     .filter((x) => x.remaining > 0.0001);
 
+  const staffDebts = expenseRows.filter((r) => r.partyType === "staff");
+  const expenseDebts = expenseRows.filter((r) => r.partyType !== "staff");
+
   const expenseOpenTotal = roundMoney(
     expenseDebts.reduce((s, e) => s + e.remaining, 0)
   );
+  const staffOpenTotal = roundMoney(
+    staffDebts.reduce((s, e) => s + e.remaining, 0)
+  );
+
+  const staffByParty = new Map<
+    string,
+    { partyName: string; total: number; paid: number; remaining: number }
+  >();
+  for (const row of staffDebts) {
+    const key = row.partyId || row.partyName;
+    const cur = staffByParty.get(key) ?? {
+      partyName: row.partyName || "—",
+      total: 0,
+      paid: 0,
+      remaining: 0,
+    };
+    cur.total = roundMoney(cur.total + row.total);
+    cur.paid = roundMoney(cur.paid + row.paid);
+    cur.remaining = roundMoney(cur.remaining + row.remaining);
+    staffByParty.set(key, cur);
+  }
 
   const salaryRows = staff.map((p) => ({
     id: String(p._id),
@@ -139,6 +189,9 @@ export async function GET() {
   const supplierOpenTotal = roundMoney(
     supplierInvoices.reduce((s, r) => s + r.remaining, 0)
   );
+  const personOpenTotal = roundMoney(
+    personInvoices.reduce((s, r) => s + r.remaining, 0)
+  );
 
   const now = new Date();
   const y = now.getFullYear();
@@ -152,6 +205,30 @@ export async function GET() {
       kindLabel: r.isOpening ? "Açılış (tedarikçi)" : "Tedarikçi",
       name: r.partyName,
       detail: r.detail,
+      amount: r.remaining,
+      note: r.isOpening
+        ? `Açılış · borç ${formatPlain(r.total)} · ödenen ${formatPlain(r.paid)}`
+        : `Borç ${formatPlain(r.total)} · ödenen ${formatPlain(r.paid)}`,
+    })),
+    ...personInvoices.map((r) => ({
+      id: r.id,
+      source: "purchase" as const,
+      date: r.date,
+      kindLabel: r.isOpening ? "Açılış (şahıs)" : "Şahıs",
+      name: r.partyName,
+      detail: r.detail,
+      amount: r.remaining,
+      note: r.isOpening
+        ? `Açılış · borç ${formatPlain(r.total)} · ödenen ${formatPlain(r.paid)}`
+        : `Borç ${formatPlain(r.total)} · ödenen ${formatPlain(r.paid)}`,
+    })),
+    ...staffDebts.map((r) => ({
+      id: r.id,
+      source: "expense" as const,
+      date: r.date,
+      kindLabel: r.isOpening ? "Açılış (personel)" : "Personel",
+      name: r.partyName || r.category,
+      detail: r.description || "—",
       amount: r.remaining,
       note: r.isOpening
         ? `Açılış · borç ${formatPlain(r.total)} · ödenen ${formatPlain(r.paid)}`
@@ -188,12 +265,23 @@ export async function GET() {
   return NextResponse.json({
     totals: {
       supplierOpen: supplierOpenTotal,
+      personOpen: personOpenTotal,
+      staffOpen: staffOpenTotal,
       expenseOpen: expenseOpenTotal,
       salaryMonthly: salaryTotal,
-      combined: roundMoney(supplierOpenTotal + expenseOpenTotal),
+      combined: roundMoney(
+        supplierOpenTotal +
+          personOpenTotal +
+          staffOpenTotal +
+          expenseOpenTotal
+      ),
     },
     supplierInvoices,
-    supplierBalances: Array.from(supplierByParty.values()).sort((a, b) =>
+    personInvoices,
+    supplierBalances: balancesFor(supplierInvoices),
+    personBalances: balancesFor(personInvoices),
+    staffDebts,
+    staffBalances: Array.from(staffByParty.values()).sort((a, b) =>
       a.partyName.localeCompare(b.partyName, "tr")
     ),
     expenseDebts,
@@ -202,8 +290,4 @@ export async function GET() {
     salaries: salaryRows,
     allItems,
   });
-}
-
-function formatPlain(n: number) {
-  return `${n.toFixed(2)} EUR`;
 }

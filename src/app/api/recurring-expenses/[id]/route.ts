@@ -7,6 +7,7 @@ import {
   RECURRING_FIXED_CATEGORIES,
 } from "@/lib/models/RecurringExpense";
 import { EXPENSE_METHODS } from "@/lib/models/Payment";
+import { logDeletion } from "@/lib/activity-log";
 
 const updateSchema = z.object({
   category: z.enum(RECURRING_FIXED_CATEGORIES).optional(),
@@ -51,6 +52,17 @@ export async function DELETE(
 
   const { id } = await params;
   await connectDb();
+  const existing = await RecurringExpense.findById(id).lean();
+  if (!existing) {
+    return NextResponse.json({ error: "Şablon bulunamadı" }, { status: 404 });
+  }
+  await logDeletion({
+    entityKind: "expense",
+    title: existing.category || "Gider şablonu",
+    detail: existing.description || "aylık otomatik şablon kapatıldı",
+    amount: existing.amountNet ?? null,
+    href: "/giderler",
+  });
   const item = await RecurringExpense.findByIdAndUpdate(
     id,
     { active: false },

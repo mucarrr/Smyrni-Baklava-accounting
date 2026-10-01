@@ -7,3 +7,4 @@ export { Purchase } from "./Purchase";
 export { Sale, PriceList } from "./Sale";
 export { Payment, Expense } from "./Payment";
 export { RecurringExpense } from "./RecurringExpense";
+export { ActivityEvent } from "./ActivityEvent";

@@ -20,6 +20,16 @@ const schema = z.discriminatedUnion("kind", [
     paymentMethod: z.enum(["cash", "bank"]).optional(),
   }),
   z.object({
+    kind: z.literal("staff"),
+    partyId: z.string().min(1),
+    date: z.string().min(1),
+    amount: z.number().positive(),
+    note: z.string().optional(),
+    paidAmount: z.number().min(0).optional(),
+    paymentDate: z.string().min(1).optional(),
+    paymentMethod: z.enum(["cash", "bank"]).optional(),
+  }),
+  z.object({
     kind: z.literal("expense"),
     date: z.string().min(1),
     amount: z.number().positive(),
@@ -101,6 +111,51 @@ export async function POST(req: Request) {
       }
 
       return NextResponse.json(purchase, { status: 201 });
+    }
+
+    if (data.kind === "staff") {
+      const party = await Party.findById(data.partyId).lean();
+      if (!party || party.active === false) {
+        return NextResponse.json({ error: "Cari bulunamadı" }, { status: 404 });
+      }
+      if (party.type !== "staff") {
+        return NextResponse.json(
+          { error: "Personel cari seç (type=staff)" },
+          { status: 400 }
+        );
+      }
+
+      const description =
+        (data.note || "").trim() ||
+        `Açılış personel borcu · ${party.name}`;
+
+      const expense = await Expense.create({
+        kind: "isletme",
+        category: "maaş",
+        description,
+        amountNet: amount,
+        vatRate: 0,
+        date,
+        method: data.paymentMethod ?? "cash",
+        partyId: data.partyId,
+        paidAmount: paid,
+        isOpening: true,
+        recurringKey: "",
+      });
+
+      if (paid > 0) {
+        await Payment.create({
+          partyId: data.partyId,
+          direction: "pay",
+          amount: paid,
+          method: data.paymentMethod ?? "cash",
+          date: data.paymentDate ? toUtcNoon(data.paymentDate) : date,
+          expenseId: expense._id,
+          note: `Açılış personel borcu · ${party.name}`,
+        });
+      }
+
+      return NextResponse.json(expense, { status: 201 });
     }
 
     const category = (data.category || "diğer").trim() || "diğer";

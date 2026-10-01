@@ -3,6 +3,7 @@ import { Sale } from "@/lib/models/Sale";
 import { Purchase } from "@/lib/models/Purchase";
 import { Payment, Expense } from "@/lib/models/Payment";
 import { StockMovement } from "@/lib/models/StockMovement";
+import { ActivityEvent } from "@/lib/models/ActivityEvent";
 import { formatEur, formatQty } from "@/lib/utils";
 import { grossFromNet, roundMoney } from "@/lib/vat";
 
@@ -11,7 +12,8 @@ export type ActivityKind =
   | "purchase"
   | "payment"
   | "expense"
-  | "stock";
+  | "stock"
+  | "deletion";
 
 export type ActivityItem = {
   id: string;
@@ -31,6 +33,7 @@ const KIND_LABEL: Record<ActivityKind, string> = {
   payment: "Ödeme / tahsilat",
   expense: "Gider",
   stock: "Stok",
+  deletion: "Silindi",
 };
 
 function partyName(partyId: unknown): string {
@@ -58,50 +61,54 @@ function stockTypeLabel(type: string): string {
 }
 
 /**
- * Son N kayıt: satış, alım, ödeme/tahsilat, gider, manuel stok.
+ * Son N kayıt: satış, alım, ödeme/tahsilat, gider, manuel stok + silinenler.
  * Satış/alıma bağlı otomatik stok hareketleri hariç (çift sayım olmasın).
  */
 export async function getRecentActivity(limit = 100): Promise<ActivityItem[]> {
   await connectDb();
   const per = Math.max(limit, 50);
 
-  const [sales, purchases, payments, expenses, stocks] = await Promise.all([
-    Sale.find()
-      .sort({ createdAt: -1 })
-      .limit(per)
-      .populate("partyId", "name")
-      .select("date totalRevenue isOpening invoiced note partyId createdAt")
-      .lean(),
-    Purchase.find()
-      .sort({ createdAt: -1 })
-      .limit(per)
-      .populate("partyId", "name")
-      .select(
-        "date totalGross invoiceNo isOpening note partyId createdAt"
-      )
-      .lean(),
-    Payment.find()
-      .sort({ createdAt: -1 })
-      .limit(per)
-      .populate("partyId", "name")
-      .select("date direction amount method note partyId createdAt")
-      .lean(),
-    Expense.find()
-      .sort({ createdAt: -1 })
-      .limit(per)
-      .populate("partyId", "name")
-      .select(
-        "date category description amountNet vatRate partyId createdAt"
-      )
-      .lean(),
-    // null / eksik = manuel; satış/alıma bağlı otomatik hareketler hariç
-    StockMovement.find({ saleId: null, purchaseId: null })
-      .sort({ createdAt: -1 })
-      .limit(per)
-      .populate("materialId", "name unit")
-      .select("date type qty unitPrice code note materialId createdAt")
-      .lean(),
-  ]);
+  const [sales, purchases, payments, expenses, stocks, deletions] =
+    await Promise.all([
+      Sale.find()
+        .sort({ createdAt: -1 })
+        .limit(per)
+        .populate("partyId", "name")
+        .select("date totalRevenue isOpening invoiced note partyId createdAt")
+        .lean(),
+      Purchase.find()
+        .sort({ createdAt: -1 })
+        .limit(per)
+        .populate("partyId", "name")
+        .select(
+          "date totalGross invoiceNo isOpening note partyId createdAt"
+        )
+        .lean(),
+      Payment.find()
+        .sort({ createdAt: -1 })
+        .limit(per)
+        .populate("partyId", "name")
+        .select("date direction amount method note partyId createdAt")
+        .lean(),
+      Expense.find()
+        .sort({ createdAt: -1 })
+        .limit(per)
+        .populate("partyId", "name")
+        .select(
+          "date category description amountNet vatRate partyId createdAt"
+        )
+        .lean(),
+      StockMovement.find({ saleId: null, purchaseId: null })
+        .sort({ createdAt: -1 })
+        .limit(per)
+        .populate("materialId", "name unit")
+        .select("date type qty unitPrice code note materialId createdAt")
+        .lean(),
+      ActivityEvent.find({ action: "delete" })
+        .sort({ createdAt: -1 })
+        .limit(per)
+        .lean(),
+    ]);
 
   const items: ActivityItem[] = [];
 
@@ -117,7 +124,8 @@ export async function getRecentActivity(limit = 100): Promise<ActivityItem[]> {
       at: new Date(s.createdAt as Date),
       date: new Date(s.date),
       title: name,
-      detail: [tags.join(" · "), s.note].filter(Boolean).join(" — ") || "Tepsi satışı",
+      detail:
+        [tags.join(" · "), s.note].filter(Boolean).join(" — ") || "Tepsi satışı",
       amount: s.totalRevenue ?? 0,
       href: "/tepsi",
     });
@@ -135,7 +143,9 @@ export async function getRecentActivity(limit = 100): Promise<ActivityItem[]> {
       at: new Date(p.createdAt as Date),
       date: new Date(p.date),
       title: name,
-      detail: [tags.join(" · "), p.note].filter(Boolean).join(" — ") || "Alım faturası",
+      detail:
+        [tags.join(" · "), p.note].filter(Boolean).join(" — ") ||
+        "Alım faturası",
       amount: p.totalGross ?? 0,
       href: "/alimlar",
     });
@@ -160,9 +170,7 @@ export async function getRecentActivity(limit = 100): Promise<ActivityItem[]> {
 
   for (const e of expenses) {
     const name = partyName(e.partyId);
-    const gross = roundMoney(
-      grossFromNet(e.amountNet ?? 0, e.vatRate ?? 0)
-    );
+    const gross = roundMoney(grossFromNet(e.amountNet ?? 0, e.vatRate ?? 0));
     items.push({
       id: `expense-${String(e._id)}`,
       kind: "expense",
@@ -192,11 +200,7 @@ export async function getRecentActivity(limit = 100): Promise<ActivityItem[]> {
       at: new Date(m.createdAt as Date),
       date: new Date(m.date),
       title: mat,
-      detail: [
-        stockTypeLabel(m.type),
-        formatQty(m.qty ?? 0, unit),
-        m.note,
-      ]
+      detail: [stockTypeLabel(m.type), formatQty(m.qty ?? 0, unit), m.note]
         .filter(Boolean)
         .join(" · "),
       amount:
@@ -207,12 +211,29 @@ export async function getRecentActivity(limit = 100): Promise<ActivityItem[]> {
     });
   }
 
+  for (const d of deletions) {
+    items.push({
+      id: `deletion-${String(d._id)}`,
+      kind: "deletion",
+      kindLabel: KIND_LABEL.deletion,
+      at: new Date(d.createdAt as Date),
+      date: new Date(d.entityDate ?? d.createdAt),
+      title: d.title || "Kayıt",
+      detail: d.detail || "Silindi",
+      amount: d.amount ?? null,
+      href: d.href || "/",
+    });
+  }
+
   items.sort((a, b) => b.at.getTime() - a.at.getTime());
   return items.slice(0, limit);
 }
 
 export function activityAmountLabel(item: ActivityItem): string | null {
   if (item.amount == null) return null;
+  if (item.kind === "deletion") {
+    return formatEur(item.amount);
+  }
   if (item.kind === "payment") {
     return item.kindLabel === "Tahsilat"
       ? `+${formatEur(item.amount)}`

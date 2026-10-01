@@ -8,6 +8,7 @@ import {
   PRODUCT_UNITS,
   normalizeProductCategory,
 } from "@/lib/models/Product";
+import { logDeletion } from "@/lib/activity-log";
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
@@ -65,6 +66,16 @@ export async function DELETE(
 
   const { id } = await params;
   await connectDb();
+  const existing = await Product.findById(id).lean();
+  if (!existing) {
+    return NextResponse.json({ error: "Ürün bulunamadı" }, { status: 404 });
+  }
+  await logDeletion({
+    entityKind: "product",
+    title: existing.name,
+    detail: existing.category || "ürün",
+    href: "/urunler",
+  });
   const item = await Product.findByIdAndUpdate(
     id,
     { active: false },

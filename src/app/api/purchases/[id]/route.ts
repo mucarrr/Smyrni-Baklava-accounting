@@ -14,6 +14,7 @@ import {
   updateOpeningMovement,
 } from "@/lib/stock";
 import { roundMoney } from "@/lib/vat";
+import { logDeletion } from "@/lib/activity-log";
 
 const lineSchema = z.object({
   materialId: z.string().min(1),
@@ -321,7 +322,7 @@ export async function DELETE(
 
   try {
     await connectDb();
-    const purchase = await Purchase.findById(id);
+    const purchase = await Purchase.findById(id).populate("partyId", "name");
     if (!purchase) {
       return NextResponse.json({ error: "Alım bulunamadı" }, { status: 404 });
     }
@@ -331,6 +332,23 @@ export async function DELETE(
         { status: 400 }
       );
     }
+
+    const party =
+      purchase.partyId &&
+      typeof purchase.partyId === "object" &&
+      "name" in purchase.partyId
+        ? String((purchase.partyId as { name?: string }).name ?? "—")
+        : "—";
+    await logDeletion({
+      entityKind: "purchase",
+      title: party,
+      detail: purchase.invoiceNo
+        ? `fatura ${purchase.invoiceNo}`
+        : "alım faturası",
+      amount: purchase.totalGross ?? 0,
+      href: "/alimlar",
+      entityDate: purchase.date,
+    });
 
     await reversePurchaseStock(id);
     await Payment.deleteMany({ purchaseId: id });

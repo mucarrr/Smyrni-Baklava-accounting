@@ -7,6 +7,7 @@ import { Purchase } from "@/lib/models/Purchase";
 import { Expense, Payment } from "@/lib/models/Payment";
 import { Party, isDebtPartyType } from "@/lib/models/Party";
 import { roundMoney } from "@/lib/vat";
+import { logDeletion } from "@/lib/activity-log";
 
 const schema = z.object({
   source: z.enum(["purchase", "expense"]),
@@ -202,7 +203,22 @@ export async function PATCH(
     if (data.category) expense.category = data.category;
     if (data.note !== undefined) {
       expense.description =
-        data.note.trim() || "Açılış gider borcu (sisteme giriş)";
+        data.note.trim() ||
+        (expense.partyId
+          ? "Açılış personel borcu (sisteme giriş)"
+          : "Açılış gider borcu (sisteme giriş)");
+    }
+
+    if (data.partyId) {
+      const party = await Party.findById(data.partyId).lean();
+      if (!party || party.active === false || party.type !== "staff") {
+        return NextResponse.json(
+          { error: "Personel cari seç" },
+          { status: 400 }
+        );
+      }
+      expense.partyId = data.partyId as unknown as typeof expense.partyId;
+      expense.category = "maaş";
     }
 
     const splitPreview = resolveSplit(data, expense.paidAmount ?? 0);
@@ -275,13 +291,27 @@ export async function DELETE(
   try {
     await connectDb();
     if (source === "purchase") {
-      const purchase = await Purchase.findById(id);
+      const purchase = await Purchase.findById(id).populate("partyId", "name");
       if (!purchase || !purchase.isOpening) {
         return NextResponse.json(
           { error: "Açılış tedarikçi borcu bulunamadı" },
           { status: 404 }
         );
       }
+      const party =
+        purchase.partyId &&
+        typeof purchase.partyId === "object" &&
+        "name" in purchase.partyId
+          ? String((purchase.partyId as { name?: string }).name ?? "—")
+          : "—";
+      await logDeletion({
+        entityKind: "purchase",
+        title: party,
+        detail: purchase.note || "açılış borcu",
+        amount: purchase.totalGross ?? 0,
+        href: "/borclar",
+        entityDate: purchase.date,
+      });
       await Payment.deleteMany({ purchaseId: id });
       await Purchase.deleteOne({ _id: id });
       return NextResponse.json({ ok: true });
@@ -294,6 +324,14 @@ export async function DELETE(
         { status: 404 }
       );
     }
+    await logDeletion({
+      entityKind: "expense",
+      title: expense.category || "Gider",
+      detail: expense.description || "açılış gider borcu",
+      amount: roundMoney(expense.amountNet ?? 0),
+      href: "/borclar",
+      entityDate: expense.date,
+    });
     await Payment.deleteMany({ expenseId: id });
     await Expense.deleteOne({ _id: id });
     return NextResponse.json({ ok: true });

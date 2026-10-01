@@ -26,6 +26,7 @@ type KasaRow = {
   direction: "pay" | "receive";
   method: "cash" | "bank";
   amount: number;
+  isOpening?: boolean;
   gelirNakit: number;
   gelirBanka: number;
   giderNakit: number;
@@ -46,6 +47,13 @@ type KasaPayload = {
     netNakit: number;
     netBanka: number;
     net: number;
+    baslangicNakit: number;
+    baslangicBanka: number;
+    acilisNakit: number;
+    acilisBanka: number;
+    kapanisNakit: number;
+    kapanisBanka: number;
+    kapanis: number;
   };
 };
 
@@ -62,6 +70,12 @@ export default function KasaPage() {
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState("");
   const [msgError, setMsgError] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const [openDate, setOpenDate] = useState(todayInputValue());
+  const [openCash, setOpenCash] = useState("");
+  const [openBank, setOpenBank] = useState("");
+  const [openNote, setOpenNote] = useState("");
 
   async function load(m = month) {
     setLoading(true);
@@ -90,9 +104,11 @@ export default function KasaPage() {
             `*Smyrni — Kasa*`,
             data.label,
             "",
+            `Başlangıç nakit: ${formatEur(data.totals.baslangicNakit ?? 0)}`,
+            `Başlangıç banka: ${formatEur(data.totals.baslangicBanka ?? 0)}`,
             `Gelir: ${formatEur(data.totals.gelirToplam)} (nakit ${formatEur(data.totals.gelirNakit)} / banka ${formatEur(data.totals.gelirBanka)})`,
             `Gider: ${formatEur(data.totals.giderToplam)} (nakit ${formatEur(data.totals.giderNakit)} / banka ${formatEur(data.totals.giderBanka)})`,
-            `*Net: ${formatEur(data.totals.net)}*`,
+            `*Kapanış: ${formatEur(data.totals.kapanis ?? data.totals.net)}* (nakit ${formatEur(data.totals.kapanisNakit ?? 0)} / banka ${formatEur(data.totals.kapanisBanka ?? 0)})`,
           ].join("\n"),
         }
       : null
@@ -106,6 +122,7 @@ export default function KasaPage() {
       setMsg("Tutar zorunlu");
       return;
     }
+    setBusy(true);
     const res = await fetch("/api/kasa", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -118,6 +135,7 @@ export default function KasaPage() {
       }),
     });
     const json = await readJsonBody(res);
+    setBusy(false);
     if (!res.ok) {
       setMsgError(true);
       setMsg(jsonErrorMessage(json, "Kaydedilemedi"));
@@ -130,12 +148,68 @@ export default function KasaPage() {
     load();
   }
 
+  async function submitOpening(e: React.FormEvent) {
+    e.preventDefault();
+    const cash = Math.max(0, Number(openCash) || 0);
+    const bank = Math.max(0, Number(openBank) || 0);
+    if (!(cash > 0) && !(bank > 0)) {
+      setMsgError(true);
+      setMsg("Nakit veya banka tutarı gir");
+      return;
+    }
+    setBusy(true);
+    const res = await fetch("/api/kasa/opening", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        date: dateInputToIso(openDate),
+        cashAmount: cash > 0 ? cash : undefined,
+        bankAmount: bank > 0 ? bank : undefined,
+        note: openNote.trim() || undefined,
+      }),
+    });
+    const json = await readJsonBody(res);
+    setBusy(false);
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg(jsonErrorMessage(json, "Açılış kaydedilemedi"));
+      return;
+    }
+    setOpenCash("");
+    setOpenBank("");
+    setOpenNote("");
+    setMsgError(false);
+    setMsg(
+      `Açılış bakiyesi kaydedildi${cash > 0 ? ` · nakit ${formatEur(cash)}` : ""}${bank > 0 ? ` · banka ${formatEur(bank)}` : ""}`
+    );
+    load();
+  }
+
+  async function removeOpening(row: KasaRow) {
+    if (!row.isOpening) return;
+    if (!window.confirm(`${row.note} silinsin mi?`)) return;
+    setBusy(true);
+    const res = await fetch(`/api/kasa/opening/${row.id}`, {
+      method: "DELETE",
+    });
+    const json = await readJsonBody(res);
+    setBusy(false);
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg(jsonErrorMessage(json, "Silinemedi"));
+      return;
+    }
+    setMsgError(false);
+    setMsg("Açılış bakiyesi silindi");
+    load();
+  }
+
   return (
     <div>
       <div className="print:hidden">
         <PageHeader
           title="Kasa"
-          description="Gelir ve giderler — nakit / banka. Alım ve sabit gider ödemeleri otomatik düşer."
+          description="Gelir / gider — nakit ve banka ayrı. Açılış bakiyesi sisteme giriş için; ay başı/sonu bakiye otomatik."
           actions={
             <div className="flex flex-wrap items-end gap-2">
               <Field label="Ay">
@@ -160,7 +234,7 @@ export default function KasaPage() {
       </div>
 
       <div className="mb-4 hidden print:block">
-        <h1 className="text-xl font-semibold">Symrni — Kasa</h1>
+        <h1 className="text-xl font-semibold">Smyrni — Kasa</h1>
         <p className="mt-1 text-sm capitalize">{data?.label}</p>
       </div>
 
@@ -177,6 +251,63 @@ export default function KasaPage() {
       {loading && !data ? (
         <p className="text-sm text-(--muted) print:hidden">Yükleniyor…</p>
       ) : null}
+
+      <Panel className="mb-4 print:hidden">
+        <h3 className="mb-1 font-medium">Açılış bakiyesi</h3>
+        <p className="mb-3 text-sm text-(--muted)">
+          Sisteme geçişteki nakit ve banka bakiyeleri — gelir sayılmaz, bakiyeye
+          girer.
+        </p>
+        <form
+          onSubmit={submitOpening}
+          className="grid gap-3 md:grid-cols-2 lg:grid-cols-5"
+        >
+          <Field label="Tarih">
+            <input
+              className={inputClass}
+              type="date"
+              value={openDate}
+              onChange={(e) => setOpenDate(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Nakit (EUR)">
+            <input
+              className={inputClass}
+              type="number"
+              step="any"
+              min="0"
+              value={openCash}
+              onChange={(e) => setOpenCash(e.target.value)}
+              placeholder="0"
+            />
+          </Field>
+          <Field label="Banka (EUR)">
+            <input
+              className={inputClass}
+              type="number"
+              step="any"
+              min="0"
+              value={openBank}
+              onChange={(e) => setOpenBank(e.target.value)}
+              placeholder="0"
+            />
+          </Field>
+          <Field label="Not">
+            <input
+              className={inputClass}
+              value={openNote}
+              onChange={(e) => setOpenNote(e.target.value)}
+              placeholder="Opsiyonel"
+            />
+          </Field>
+          <div className="flex items-end">
+            <button className={btnPrimary} type="submit" disabled={busy}>
+              {busy ? "Kaydediliyor…" : "Açılış kaydet"}
+            </button>
+          </div>
+        </form>
+      </Panel>
 
       <Panel className="mb-4 print:hidden">
         <h3 className="mb-3 font-medium">Manuel kasa hareketi</h3>
@@ -235,7 +366,7 @@ export default function KasaPage() {
             />
           </Field>
           <div className="flex items-end lg:col-span-5">
-            <button className={btnPrimary} type="submit">
+            <button className={btnPrimary} type="submit" disabled={busy}>
               Kaydet
             </button>
           </div>
@@ -246,26 +377,38 @@ export default function KasaPage() {
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Summary
-              label="Gelir — nakit"
-              value={data.totals.gelirNakit}
+              label="Ay başı — nakit"
+              value={data.totals.baslangicNakit ?? 0}
             />
             <Summary
-              label="Gelir — banka"
-              value={data.totals.gelirBanka}
+              label="Ay başı — banka"
+              value={data.totals.baslangicBanka ?? 0}
             />
             <Summary
-              label="Gider — nakit"
-              value={data.totals.giderNakit}
+              label="Kapanış — nakit"
+              value={data.totals.kapanisNakit ?? 0}
+              emphasize
             />
             <Summary
-              label="Gider — banka"
-              value={data.totals.giderBanka}
+              label="Kapanış — banka"
+              value={data.totals.kapanisBanka ?? 0}
+              emphasize
             />
           </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Summary label="Gelir — nakit" value={data.totals.gelirNakit} />
+            <Summary label="Gelir — banka" value={data.totals.gelirBanka} />
+            <Summary label="Gider — nakit" value={data.totals.giderNakit} />
+            <Summary label="Gider — banka" value={data.totals.giderBanka} />
+          </div>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Summary label="Net nakit" value={data.totals.netNakit} />
-            <Summary label="Net banka" value={data.totals.netBanka} />
-            <Summary label="Net toplam" value={data.totals.net} emphasize />
+            <Summary label="Net nakit (ay)" value={data.totals.netNakit} />
+            <Summary label="Net banka (ay)" value={data.totals.netBanka} />
+            <Summary
+              label="Kapanış toplam"
+              value={data.totals.kapanis ?? data.totals.net}
+              emphasize
+            />
           </div>
 
           <Panel className="overflow-x-auto print:border print:p-2">
@@ -281,6 +424,7 @@ export default function KasaPage() {
                   <th className="pb-2 font-medium">Gelir banka</th>
                   <th className="pb-2 font-medium">Gider nakit</th>
                   <th className="pb-2 font-medium">Gider banka</th>
+                  <th className="pb-2 font-medium print:hidden w-20" />
                 </tr>
               </thead>
               <tbody>
@@ -289,12 +433,27 @@ export default function KasaPage() {
                     <td className="py-2 whitespace-nowrap">
                       {formatDateTr(r.date)}
                     </td>
-                    <td className="py-2">{r.note}</td>
                     <td className="py-2">
-                      {r.gelirNakit ? formatEur(r.gelirNakit) : "—"}
+                      {r.note}
+                      {r.isOpening ? (
+                        <span className="ml-1 text-xs text-(--muted)">
+                          (açılış)
+                        </span>
+                      ) : null}
                     </td>
                     <td className="py-2">
-                      {r.gelirBanka ? formatEur(r.gelirBanka) : "—"}
+                      {r.isOpening && r.method === "cash"
+                        ? formatEur(r.amount)
+                        : r.gelirNakit
+                          ? formatEur(r.gelirNakit)
+                          : "—"}
+                    </td>
+                    <td className="py-2">
+                      {r.isOpening && r.method === "bank"
+                        ? formatEur(r.amount)
+                        : r.gelirBanka
+                          ? formatEur(r.gelirBanka)
+                          : "—"}
                     </td>
                     <td className="py-2">
                       {r.giderNakit ? formatEur(r.giderNakit) : "—"}
@@ -302,11 +461,23 @@ export default function KasaPage() {
                     <td className="py-2">
                       {r.giderBanka ? formatEur(r.giderBanka) : "—"}
                     </td>
+                    <td className="py-2 print:hidden">
+                      {r.isOpening ? (
+                        <button
+                          type="button"
+                          className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                          disabled={busy}
+                          onClick={() => removeOpening(r)}
+                        >
+                          Sil
+                        </button>
+                      ) : null}
+                    </td>
                   </tr>
                 ))}
                 {!data.rows.length ? (
                   <tr>
-                    <td colSpan={6} className="py-4 text-(--muted)">
+                    <td colSpan={7} className="py-4 text-(--muted)">
                       Bu ay kasa hareketi yok.
                     </td>
                   </tr>
@@ -316,7 +487,7 @@ export default function KasaPage() {
                 <tfoot>
                   <tr className="border-t border-(--line) font-medium">
                     <td className="py-2" colSpan={2}>
-                      Toplam
+                      Dönem gelir / gider
                     </td>
                     <td className="py-2">
                       {formatEur(data.totals.gelirNakit)}
@@ -330,6 +501,7 @@ export default function KasaPage() {
                     <td className="py-2">
                       {formatEur(data.totals.giderBanka)}
                     </td>
+                    <td className="print:hidden" />
                   </tr>
                 </tfoot>
               ) : null}

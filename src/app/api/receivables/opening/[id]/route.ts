@@ -7,6 +7,7 @@ import { Sale } from "@/lib/models/Sale";
 import { Party, isReceivablePartyType } from "@/lib/models/Party";
 import { Payment } from "@/lib/models/Payment";
 import { roundMoney } from "@/lib/vat";
+import { logDeletion } from "@/lib/activity-log";
 
 const schema = z.object({
   partyId: z.string().min(1).optional(),
@@ -184,13 +185,25 @@ export async function DELETE(
 
   try {
     await connectDb();
-    const sale = await Sale.findById(id);
+    const sale = await Sale.findById(id).populate("partyId", "name");
     if (!sale || !sale.isOpening) {
       return NextResponse.json(
         { error: "Açılış alacağı bulunamadı" },
         { status: 404 }
       );
     }
+    const party =
+      sale.partyId && typeof sale.partyId === "object" && "name" in sale.partyId
+        ? String((sale.partyId as { name?: string }).name ?? "—")
+        : "—";
+    await logDeletion({
+      entityKind: "sale",
+      title: party,
+      detail: sale.note || "açılış alacağı",
+      amount: sale.totalRevenue ?? 0,
+      href: "/alacaklar",
+      entityDate: sale.date,
+    });
     await Payment.deleteMany({ saleId: id });
     await Sale.deleteOne({ _id: id });
     return NextResponse.json({ ok: true });

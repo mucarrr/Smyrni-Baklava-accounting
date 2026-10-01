@@ -27,6 +27,7 @@ type SupplierInvoice = {
   date: string;
   partyId?: string;
   partyName: string;
+  partyType?: string;
   detail: string;
   isOpening?: boolean;
   note?: string;
@@ -48,6 +49,9 @@ type ExpenseDebt = {
   date: string;
   category: string;
   description: string;
+  partyId?: string;
+  partyName?: string;
+  partyType?: string;
   isOpening?: boolean;
   method?: string;
   total: number;
@@ -75,12 +79,18 @@ type AllItem = {
 type DebtsPayload = {
   totals: {
     supplierOpen: number;
+    personOpen: number;
+    staffOpen: number;
     expenseOpen: number;
     salaryMonthly: number;
     combined: number;
   };
   supplierInvoices: SupplierInvoice[];
+  personInvoices: SupplierInvoice[];
   supplierBalances: SupplierBalance[];
+  personBalances: SupplierBalance[];
+  staffDebts: ExpenseDebt[];
+  staffBalances: SupplierBalance[];
   expenseDebts: ExpenseDebt[];
   salaries: SalaryRow[];
   allItems: AllItem[];
@@ -89,6 +99,7 @@ type DebtsPayload = {
 export default function BorclarPage() {
   const [data, setData] = useState<DebtsPayload | null>(null);
   const [suppliers, setSuppliers] = useState<Party[]>([]);
+  const [staffParties, setStaffParties] = useState<Party[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState("");
@@ -99,7 +110,9 @@ export default function BorclarPage() {
     "purchase" | "expense" | null
   >(null);
 
-  const [kind, setKind] = useState<"supplier" | "expense">("supplier");
+  const [kind, setKind] = useState<
+    "supplier" | "person" | "staff" | "expense"
+  >("supplier");
   const [partyId, setPartyId] = useState("");
   const [date, setDate] = useState(todayInputValue());
   const [amount, setAmount] = useState("");
@@ -128,6 +141,11 @@ export default function BorclarPage() {
       .then((list) => {
         if (Array.isArray(list)) setSuppliers(list);
       });
+    fetch("/api/parties?type=staff")
+      .then((r) => readJsonBody(r))
+      .then((list) => {
+        if (Array.isArray(list)) setStaffParties(list);
+      });
   }, [load]);
 
   useRegisterShare(
@@ -139,6 +157,8 @@ export default function BorclarPage() {
             `Tarih: ${new Date().toLocaleDateString("tr-TR")}`,
             "",
             `Tedarikçi açık: ${formatEur(data.totals.supplierOpen)}`,
+            `Şahıs açık: ${formatEur(data.totals.personOpen ?? 0)}`,
+            `Personel açık: ${formatEur(data.totals.staffOpen ?? 0)}`,
             `Sabit gider açık: ${formatEur(data.totals.expenseOpen)}`,
             `Toplam açık borç: ${formatEur(data.totals.combined)}`,
             "",
@@ -174,7 +194,7 @@ export default function BorclarPage() {
     if (!p.isOpening) return;
     setEditingId(p.id);
     setEditingSource("purchase");
-    setKind("supplier");
+    setKind(p.partyType === "person" ? "person" : "supplier");
     setPartyId(p.partyId || "");
     setDate(toDateInputValue(p.date));
     setAmount(String(p.total));
@@ -189,8 +209,8 @@ export default function BorclarPage() {
     if (!e.isOpening) return;
     setEditingId(e.id);
     setEditingSource("expense");
-    setKind("expense");
-    setPartyId("");
+    setKind(e.partyType === "staff" ? "staff" : "expense");
+    setPartyId(e.partyId || "");
     setDate(toDateInputValue(e.date));
     setAmount(String(e.total));
     setCategory(e.category || "diğer");
@@ -242,9 +262,14 @@ export default function BorclarPage() {
       setMsg("Tutar zorunlu");
       return;
     }
-    if (kind === "supplier" && !partyId) {
+    if ((kind === "supplier" || kind === "person") && !partyId) {
       setMsgError(true);
-      setMsg("Tedarikçi seç");
+      setMsg(kind === "person" ? "Şahıs seç" : "Tedarikçi seç");
+      return;
+    }
+    if (kind === "staff" && !partyId) {
+      setMsgError(true);
+      setMsg("Personel seç");
       return;
     }
 
@@ -267,9 +292,13 @@ export default function BorclarPage() {
               }
             : {
                 source: "expense",
+                partyId: kind === "staff" ? partyId : undefined,
                 date: dateInputToIso(date),
                 amount: amt,
-                category: category.trim() || "diğer",
+                category:
+                  kind === "staff"
+                    ? "maaş"
+                    : category.trim() || "diğer",
                 note: note.trim() || undefined,
                 paidAmount: paid,
                 paymentMethod: paid > 0 ? payMethod : undefined,
@@ -299,7 +328,7 @@ export default function BorclarPage() {
 
     setBusy(true);
     const body =
-      kind === "supplier"
+      kind === "supplier" || kind === "person"
         ? {
             kind: "supplier" as const,
             partyId,
@@ -309,15 +338,25 @@ export default function BorclarPage() {
             paidAmount: paid > 0 ? paid : undefined,
             paymentMethod: paid > 0 ? payMethod : undefined,
           }
-        : {
-            kind: "expense" as const,
-            date: dateInputToIso(date),
-            amount: amt,
-            category: category.trim() || "diğer",
-            note: note.trim() || undefined,
-            paidAmount: paid > 0 ? paid : undefined,
-            paymentMethod: paid > 0 ? payMethod : undefined,
-          };
+        : kind === "staff"
+          ? {
+              kind: "staff" as const,
+              partyId,
+              date: dateInputToIso(date),
+              amount: amt,
+              note: note.trim() || undefined,
+              paidAmount: paid > 0 ? paid : undefined,
+              paymentMethod: paid > 0 ? payMethod : undefined,
+            }
+          : {
+              kind: "expense" as const,
+              date: dateInputToIso(date),
+              amount: amt,
+              category: category.trim() || "diğer",
+              note: note.trim() || undefined,
+              paidAmount: paid > 0 ? paid : undefined,
+              paymentMethod: paid > 0 ? payMethod : undefined,
+            };
 
     const res = await fetch("/api/debts/opening", {
       method: "POST",
@@ -408,17 +447,26 @@ export default function BorclarPage() {
             <select
               className={inputClass}
               value={kind}
-              onChange={(e) =>
-                setKind(e.target.value as "supplier" | "expense")
-              }
+              onChange={(e) => {
+                setKind(
+                  e.target.value as
+                    | "supplier"
+                    | "person"
+                    | "staff"
+                    | "expense"
+                );
+                setPartyId("");
+              }}
               disabled={Boolean(editingId)}
             >
-              <option value="supplier">Tedarikçi / şahıs</option>
+              <option value="supplier">Tedarikçi</option>
+              <option value="person">Şahıs</option>
+              <option value="staff">Personel</option>
               <option value="expense">Sabit gider</option>
             </select>
           </Field>
-          {kind === "supplier" ? (
-            <Field label="Cari">
+          {kind === "supplier" || kind === "person" ? (
+            <Field label={kind === "person" ? "Şahıs" : "Tedarikçi"}>
               <select
                 className={inputClass}
                 value={partyId}
@@ -426,39 +474,65 @@ export default function BorclarPage() {
                 required
               >
                 <option value="">Seç</option>
-                {suppliers.filter((s) => s.type === "supplier").length > 0 ? (
-                  <optgroup label="Tedarikçi">
-                    {suppliers
-                      .filter((s) => s.type === "supplier")
-                      .map((s) => (
-                        <option key={s._id} value={s._id}>
-                          {s.name}
-                        </option>
-                      ))}
-                  </optgroup>
-                ) : null}
-                {suppliers.filter((s) => s.type === "person").length > 0 ? (
-                  <optgroup label="Şahıs">
-                    {suppliers
-                      .filter((s) => s.type === "person")
-                      .map((s) => (
-                        <option key={s._id} value={s._id}>
-                          {s.name}
-                        </option>
-                      ))}
-                  </optgroup>
-                ) : null}
+                {suppliers
+                  .filter((s) =>
+                    kind === "person"
+                      ? s.type === "person"
+                      : s.type === "supplier"
+                  )
+                  .map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.name}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+          ) : kind === "staff" ? (
+            <Field label="Personel">
+              <select
+                className={inputClass}
+                value={partyId}
+                onChange={(e) => setPartyId(e.target.value)}
+                required
+              >
+                <option value="">Seç</option>
+                {staffParties.map((s) => (
+                  <option key={s._id} value={s._id}>
+                    {s.name}
+                  </option>
+                ))}
               </select>
             </Field>
           ) : (
             <Field label="Kategori">
-              <input
+              <select
                 className={inputClass}
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                placeholder="kira, elektrik…"
                 required
-              />
+              >
+                {[
+                  "kira",
+                  "elektrik",
+                  "su",
+                  "doğalgaz",
+                  "internet",
+                  "telefon",
+                  "sigorta",
+                  "bakım",
+                  "temizlik",
+                  "muhasebe",
+                  "vergi",
+                  "demirbaş",
+                  "EXTRA",
+                  "EFKA",
+                  "diğer",
+                ].map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
             </Field>
           )}
           <Field label="Tarih">
@@ -519,10 +593,24 @@ export default function BorclarPage() {
                   ? "Güncelle"
                   : "Açılış borcunu kaydet"}
             </button>
-            {kind === "supplier" && !suppliers.length ? (
+            {kind === "supplier" &&
+            !suppliers.some((s) => s.type === "supplier") ? (
               <p className="mt-2 text-sm text-amber-700">
                 Önce <Link href="/cari" className="underline">Cari</Link>
-                ’den tedarikçi veya şahıs ekle.
+                ’den tedarikçi ekle.
+              </p>
+            ) : null}
+            {kind === "person" &&
+            !suppliers.some((s) => s.type === "person") ? (
+              <p className="mt-2 text-sm text-amber-700">
+                Önce <Link href="/cari" className="underline">Cari</Link>
+                ’den şahıs ekle.
+              </p>
+            ) : null}
+            {kind === "staff" && !staffParties.length ? (
+              <p className="mt-2 text-sm text-amber-700">
+                Önce <Link href="/cari" className="underline">Cari</Link>
+                ’den personel ekle.
               </p>
             ) : null}
           </div>
@@ -531,10 +619,18 @@ export default function BorclarPage() {
 
       {data ? (
         <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             <SummaryCard
               label="Tedarikçi açık borç"
               value={data.totals.supplierOpen}
+            />
+            <SummaryCard
+              label="Şahıs açık borç"
+              value={data.totals.personOpen ?? 0}
+            />
+            <SummaryCard
+              label="Personel açık borç"
+              value={data.totals.staffOpen ?? 0}
             />
             <SummaryCard
               label="Sabit gider açık borç"
@@ -702,6 +798,113 @@ export default function BorclarPage() {
 
           <Panel className="overflow-x-auto print:border print:p-2">
             <h3 className="mb-2 text-sm font-medium">
+              Şahıs açık borçlar / açılış
+            </h3>
+            <table className="w-full min-w-140 text-left text-sm">
+              <thead className="text-(--muted)">
+                <tr>
+                  <th className="pb-2 font-medium">Tarih</th>
+                  <th className="pb-2 font-medium">Şahıs</th>
+                  <th className="pb-2 font-medium">Detay</th>
+                  <th className="pb-2 font-medium">Toplam</th>
+                  <th className="pb-2 font-medium">Ödenen</th>
+                  <th className="pb-2 font-medium">Kalan</th>
+                  <th className="pb-2 font-medium print:hidden w-28" />
+                </tr>
+              </thead>
+              <tbody>
+                {(data.personInvoices ?? []).map((p) => (
+                  <tr key={p.id} className="border-t border-(--line)">
+                    <td className="py-2">{formatDateTr(p.date)}</td>
+                    <td className="py-2">{p.partyName}</td>
+                    <td className="py-2">
+                      {p.detail}
+                      {p.isOpening ? (
+                        <span className="ml-1 text-xs text-(--muted)">
+                          (açılış)
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="py-2">{formatEur(p.total)}</td>
+                    <td className="py-2">{formatEur(p.paid)}</td>
+                    <td className="py-2 font-medium">
+                      {formatEur(p.remaining)}
+                    </td>
+                    <td className="py-2 print:hidden">
+                      {p.isOpening ? (
+                        <div className="flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            className={`${btnGhost} px-2 py-1 text-xs`}
+                            disabled={busy}
+                            onClick={() => startEditPurchase(p)}
+                          >
+                            Düzenle
+                          </button>
+                          <button
+                            type="button"
+                            className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                            disabled={busy}
+                            onClick={() =>
+                              removeOpening(
+                                p.id,
+                                "purchase",
+                                p.partyName,
+                                p.paid
+                              )
+                            }
+                          >
+                            Sil
+                          </button>
+                        </div>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+                {!(data.personInvoices ?? []).length ? (
+                  <tr>
+                    <td colSpan={7} className="py-4 text-(--muted)">
+                      Açık şahıs borcu yok.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </Panel>
+
+          {(data.personBalances ?? []).length ? (
+            <Panel className="overflow-x-auto print:border print:p-2">
+              <h3 className="mb-2 text-sm font-medium">Şahıs bakiyeleri</h3>
+              <table className="w-full text-left text-sm">
+                <thead className="text-(--muted)">
+                  <tr>
+                    <th className="pb-2 font-medium">Şahıs</th>
+                    <th className="pb-2 font-medium">Toplam borç</th>
+                    <th className="pb-2 font-medium">Ödenen</th>
+                    <th className="pb-2 font-medium">Kalan</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(data.personBalances ?? []).map((s) => (
+                    <tr
+                      key={s.partyName}
+                      className="border-t border-(--line)"
+                    >
+                      <td className="py-2">{s.partyName}</td>
+                      <td className="py-2">{formatEur(s.total)}</td>
+                      <td className="py-2">{formatEur(s.paid)}</td>
+                      <td className="py-2 font-medium">
+                        {formatEur(s.remaining)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Panel>
+          ) : null}
+
+          <Panel className="overflow-x-auto print:border print:p-2">
+            <h3 className="mb-2 text-sm font-medium">
               Sabit gider açık borçlar
             </h3>
             <table className="w-full min-w-140 text-left text-sm">
@@ -775,6 +978,115 @@ export default function BorclarPage() {
               </tbody>
             </table>
           </Panel>
+
+          <Panel className="overflow-x-auto print:border print:p-2">
+            <h3 className="mb-2 text-sm font-medium">
+              Personel açık borçlar / açılış
+            </h3>
+            <table className="w-full min-w-140 text-left text-sm">
+              <thead className="text-(--muted)">
+                <tr>
+                  <th className="pb-2 font-medium">Tarih</th>
+                  <th className="pb-2 font-medium">Personel</th>
+                  <th className="pb-2 font-medium">Detay</th>
+                  <th className="pb-2 font-medium">Borç</th>
+                  <th className="pb-2 font-medium">Ödenen</th>
+                  <th className="pb-2 font-medium">Kalan</th>
+                  <th className="pb-2 font-medium print:hidden w-28" />
+                </tr>
+              </thead>
+              <tbody>
+                {(data.staffDebts ?? []).map((e) => (
+                  <tr key={e.id} className="border-t border-(--line)">
+                    <td className="py-2">{formatDateTr(e.date)}</td>
+                    <td className="py-2">{e.partyName || "—"}</td>
+                    <td className="py-2">
+                      {e.description || "—"}
+                      {e.isOpening ? (
+                        <span className="ml-1 text-xs text-(--muted)">
+                          (açılış)
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="py-2">{formatEur(e.total)}</td>
+                    <td className="py-2">{formatEur(e.paid)}</td>
+                    <td className="py-2 font-medium">
+                      {formatEur(e.remaining)}
+                    </td>
+                    <td className="py-2 print:hidden">
+                      {e.isOpening ? (
+                        <div className="flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            className={`${btnGhost} px-2 py-1 text-xs`}
+                            disabled={busy}
+                            onClick={() => startEditExpense(e)}
+                          >
+                            Düzenle
+                          </button>
+                          <button
+                            type="button"
+                            className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                            disabled={busy}
+                            onClick={() =>
+                              removeOpening(
+                                e.id,
+                                "expense",
+                                e.partyName || e.category,
+                                e.paid
+                              )
+                            }
+                          >
+                            Sil
+                          </button>
+                        </div>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+                {!(data.staffDebts ?? []).length ? (
+                  <tr>
+                    <td colSpan={7} className="py-4 text-(--muted)">
+                      Açık personel borcu yok.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </Panel>
+
+          {(data.staffBalances ?? []).length ? (
+            <Panel className="overflow-x-auto print:border print:p-2">
+              <h3 className="mb-2 text-sm font-medium">
+                Personel bakiyeleri
+              </h3>
+              <table className="w-full text-left text-sm">
+                <thead className="text-(--muted)">
+                  <tr>
+                    <th className="pb-2 font-medium">Personel</th>
+                    <th className="pb-2 font-medium">Toplam borç</th>
+                    <th className="pb-2 font-medium">Ödenen</th>
+                    <th className="pb-2 font-medium">Kalan</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(data.staffBalances ?? []).map((s) => (
+                    <tr
+                      key={s.partyName}
+                      className="border-t border-(--line)"
+                    >
+                      <td className="py-2">{s.partyName}</td>
+                      <td className="py-2">{formatEur(s.total)}</td>
+                      <td className="py-2">{formatEur(s.paid)}</td>
+                      <td className="py-2 font-medium">
+                        {formatEur(s.remaining)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Panel>
+          ) : null}
 
           <Panel className="overflow-x-auto print:border print:p-2">
             <h3 className="mb-2 text-sm font-medium">Personel maaşları</h3>

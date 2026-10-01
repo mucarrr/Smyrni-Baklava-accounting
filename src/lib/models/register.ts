@@ -12,3 +12,4 @@ import "./Purchase";
 import "./Sale";
 import "./Payment";
 import "./RecurringExpense";
+import "./ActivityEvent";

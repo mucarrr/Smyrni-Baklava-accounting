@@ -4,10 +4,13 @@ import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import {
   Expense,
+  Payment,
   EXPENSE_KINDS,
   EXPENSE_METHODS,
 } from "@/lib/models/Payment";
 import { Party } from "@/lib/models/Party";
+import { logDeletion } from "@/lib/activity-log";
+import { grossFromNet, roundMoney } from "@/lib/vat";
 
 const updateSchema = z.object({
   kind: z.enum(EXPENSE_KINDS).optional(),
@@ -75,9 +78,24 @@ export async function DELETE(
 
   const { id } = await params;
   await connectDb();
-  const item = await Expense.findByIdAndDelete(id).lean();
+  const item = await Expense.findById(id);
   if (!item) {
     return NextResponse.json({ error: "Gider bulunamadı" }, { status: 404 });
   }
+  await logDeletion({
+    entityKind: "expense",
+    title: item.category || "Gider",
+    detail: [
+      item.isOpening ? "açılış" : "",
+      item.description || "",
+    ]
+      .filter(Boolean)
+      .join(" · ") || "sabit gider",
+    amount: roundMoney(grossFromNet(item.amountNet ?? 0, item.vatRate ?? 0)),
+    href: "/giderler",
+    entityDate: item.date,
+  });
+  await Payment.deleteMany({ expenseId: id });
+  await Expense.deleteOne({ _id: id });
   return NextResponse.json({ ok: true });
 }
