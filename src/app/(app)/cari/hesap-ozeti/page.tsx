@@ -478,15 +478,28 @@ export default function HesapOzetiPage() {
             </button>
           </div>
 
-          <div className="hidden print:block">
-            <h1 className="text-xl font-semibold">Smyrni — Hesap özeti</h1>
-            <p className="mt-1 text-sm">{data.scopeLabel}</p>
-            <p className="text-sm">
-              Dönem: {formatDateTr(data.from)} – {formatDateTr(data.to)}
-            </p>
-            <p className="text-sm text-(--muted)">
-              Çıktı: {new Date().toLocaleDateString("tr-TR")}
-            </p>
+          <div className="mb-3 hidden items-end justify-between border-b-2 border-[#1d4e89] pb-2 print:flex">
+            <div>
+              <p className="text-[10px] font-medium tracking-[0.14em] text-[#1d4e89]">
+                SMYRNI
+              </p>
+              <h1 className="text-lg leading-tight font-semibold">Hesap özeti</h1>
+              <p className="text-xs text-[#5a6a60]">{data.scopeLabel}</p>
+              <p className="text-xs text-[#5a6a60]">
+                {formatDateTr(data.from)} – {formatDateTr(data.to)} · çıktı{" "}
+                {new Date().toLocaleDateString("tr-TR")}
+              </p>
+            </div>
+            {totals ? (
+              <div className="text-right">
+                <p className="text-[10px] tracking-wide text-[#5a6a60]">
+                  KALAN BORÇ
+                </p>
+                <p className="text-lg font-semibold text-[#1f6b4a]">
+                  {formatEur(totals.closing)}
+                </p>
+              </div>
+            ) : null}
           </div>
 
           <div className="print:hidden">
@@ -499,16 +512,26 @@ export default function HesapOzetiPage() {
 
           {totals && data.statements.length > 1 ? (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <SummaryCard label="Toplam açılış borç" value={totals.opening} />
+              <SummaryCard
+                label="Toplam açılış borç"
+                value={totals.opening}
+                tone="gold"
+              />
               <SummaryCard
                 label="Toplam ciro (brüt)"
                 value={totals.sales}
+                tone="green"
               />
-              <SummaryCard label="Toplam tahsilat" value={totals.paid} />
+              <SummaryCard
+                label="Toplam tahsilat"
+                value={totals.paid}
+                tone="blue"
+              />
               <SummaryCard
                 label="Toplam kalan borç"
                 value={totals.closing}
                 emphasize
+                tone="total"
               />
             </div>
           ) : null}
@@ -521,26 +544,33 @@ export default function HesapOzetiPage() {
 
           {data.statements.length ? (
             <Panel className="overflow-x-auto print:border print:p-2">
-              <h3 className="mb-2 text-sm font-medium">
+              <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-2 text-sm font-semibold text-white">
                 Aylık özet — müşteri listesi
               </h3>
               <p className="mb-3 text-xs text-(--muted)">
                 Dönem: {formatDateTr(data.from)} – {formatDateTr(data.to)}
               </p>
               <table className="w-full min-w-140 text-left text-sm">
-                <thead className="text-(--muted)">
+                <thead className="bg-[#e7f0f8] text-[#163a66]">
                   <tr>
-                    <th className="pb-2">Müşteri</th>
-                    <th className="pb-2">Tip</th>
-                    <th className="pb-2 text-right">Açılış</th>
-                    <th className="pb-2 text-right">Ciro (brüt)</th>
-                    <th className="pb-2 text-right">Tahsilat</th>
-                    <th className="pb-2 text-right">Kalan borç</th>
+                    <th className="px-2 py-1.5 font-medium">Müşteri</th>
+                    <th className="px-2 py-1.5 font-medium">Tip</th>
+                    <th className="px-2 py-1.5 text-right font-medium">Açılış</th>
+                    <th className="px-2 py-1.5 text-right font-medium">
+                      Ciro (brüt)
+                    </th>
+                    <th className="px-2 py-1.5 text-right font-medium">Tahsilat</th>
+                    <th className="px-2 py-1.5 text-right font-medium">
+                      Kalan borç
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {data.statements.map((st) => (
-                    <tr key={st.party.id} className="border-t border-(--line)">
+                  {data.statements.map((st, i) => (
+                    <tr
+                      key={st.party.id}
+                      className={`border-t border-(--line) ${i % 2 === 1 ? "print:bg-[#f4f8fb]" : ""}`}
+                    >
                       <td className="py-2 font-medium">
                         {st.party.name}
                         {st.party.customerCode ? (
@@ -569,7 +599,7 @@ export default function HesapOzetiPage() {
                 </tbody>
                 {totals ? (
                   <tfoot>
-                    <tr className="border-t-2 border-(--line) font-medium">
+                    <tr className="border-t-2 border-(--line) bg-[#1f6b4a] font-medium text-white">
                       <td className="py-2" colSpan={2}>
                         Toplam ({data.statements.length})
                       </td>
@@ -627,9 +657,9 @@ function StatementBlock({
     <>
       {showTitle ? (
         <div>
-          <h2 className="font-medium">
+          <h2 className="rounded-md bg-[#1d4e89] px-3 py-2 font-medium text-white">
             {data.party.name}{" "}
-            <span className="text-sm font-normal text-(--muted)">
+            <span className="text-sm font-normal text-white/80">
               ({data.party.typeLabel})
               {data.party.customerCode
                 ? ` · Kod ${data.party.customerCode}`
@@ -640,16 +670,22 @@ function StatementBlock({
       ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <SummaryCard label="Açılış bakiyesi" value={data.openingBalance} />
+        <SummaryCard
+          label="Açılış bakiyesi"
+          value={data.openingBalance}
+          tone="gold"
+        />
         <SummaryCard
           label="Dönem ciro (brüt)"
           value={data.periodCiroTotal ?? data.periodSalesTotal}
+          tone="green"
         />
-        <SummaryCard label="Dönem tahsilat" value={data.periodPaidTotal} />
+        <SummaryCard label="Dönem tahsilat" value={data.periodPaidTotal} tone="blue" />
         <SummaryCard
           label="Kapanış (kalan borç)"
           value={data.closingBalance}
           emphasize
+          tone="total"
         />
       </div>
       {data.periodOpeningSalesTotal > 0.0001 ? (
@@ -660,9 +696,11 @@ function StatementBlock({
       ) : null}
 
       <Panel className="overflow-x-auto print:border print:p-2">
-        <h3 className="mb-2 text-sm font-medium">Günlük özet</h3>
+        <h3 className="mb-2 rounded-md bg-[#1f6b4a] px-3 py-2 text-sm font-semibold text-white">
+          Günlük özet
+        </h3>
         <table className="w-full min-w-140 text-left text-sm">
-          <thead className="text-(--muted)">
+          <thead className="bg-[#e7f3ec] text-[#143d2b]">
             <tr>
               <th className="pb-2">Tarih</th>
               <th className="pb-2">Alınan ürünler</th>
@@ -671,8 +709,11 @@ function StatementBlock({
             </tr>
           </thead>
           <tbody>
-            {data.daily.map((d) => (
-              <tr key={d.dateKey} className="border-t border-(--line)">
+            {data.daily.map((d, i) => (
+              <tr
+                key={d.dateKey}
+                className={`border-t border-(--line) ${i % 2 === 1 ? "print:bg-[#f3faf6]" : ""}`}
+              >
                 <td className="py-2 align-top">{formatDateTr(d.dateKey)}</td>
                 <td className="py-2 align-top text-(--muted)">
                   {d.sales.length
@@ -713,7 +754,7 @@ function StatementBlock({
               <td className="py-2">{formatEur(data.periodCiroTotal ?? data.periodSalesTotal)}</td>
               <td className="py-2">{formatEur(data.periodPaidTotal)}</td>
             </tr>
-            <tr className="border-t border-(--line) font-medium">
+            <tr className="border-t border-(--line) bg-[#1f6b4a] font-medium text-white">
               <td className="py-2" colSpan={3}>
                 Kapanış bakiyesi (borç)
               </td>
@@ -724,9 +765,11 @@ function StatementBlock({
       </Panel>
 
       <Panel className="overflow-x-auto print:border print:p-2">
-        <h3 className="mb-2 text-sm font-medium">Satış detayı</h3>
+        <h3 className="mb-2 rounded-md bg-[#9a6412] px-3 py-2 text-sm font-semibold text-white">
+          Satış detayı
+        </h3>
         <table className="w-full min-w-140 text-left text-sm">
-          <thead className="text-(--muted)">
+          <thead className="bg-[#fbf3df] text-[#5c3b08]">
             <tr>
               <th className="pb-2">Tarih</th>
               <th className="pb-2">Ürün</th>
@@ -768,9 +811,11 @@ function StatementBlock({
       </Panel>
 
       <Panel className="overflow-x-auto print:border print:p-2">
-        <h3 className="mb-2 text-sm font-medium">Tahsilatlar</h3>
+        <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-2 text-sm font-semibold text-white">
+          Tahsilatlar
+        </h3>
         <table className="w-full text-left text-sm">
-          <thead className="text-(--muted)">
+          <thead className="bg-[#e7f0f8] text-[#163a66]">
             <tr>
               <th className="pb-2">Tarih</th>
               <th className="pb-2">Tutar</th>
@@ -801,20 +846,49 @@ function StatementBlock({
   );
 }
 
+const CARD_TONE = {
+  gold: { bar: "#9a6412", soft: "#fbf3df", ink: "#5c3b08" },
+  green: { bar: "#1f6b4a", soft: "#e7f3ec", ink: "#143d2b" },
+  blue: { bar: "#1d4e89", soft: "#e7f0f8", ink: "#163a66" },
+  total: { bar: "#143d2b", soft: "#1f6b4a", ink: "#ffffff" },
+} as const;
+
 function SummaryCard({
   label,
   value,
   emphasize,
+  tone,
 }: {
   label: string;
   value: number;
   emphasize?: boolean;
+  tone?: keyof typeof CARD_TONE;
 }) {
+  const colors = tone ? CARD_TONE[tone] : null;
   return (
     <div
-      className={`rounded-lg border border-(--line) px-3 py-3 ${emphasize ? "bg-(--accent-soft)" : "bg-(--panel)"}`}
+      className={`rounded-lg border px-3 py-3 ${colors || emphasize ? "" : "border-(--line) bg-(--panel)"}`}
+      style={
+        colors
+          ? {
+              background: colors.soft,
+              color: colors.ink,
+              borderColor: colors.soft,
+            }
+          : emphasize
+            ? { background: "#1f6b4a", color: "white", borderColor: "#1f6b4a" }
+            : undefined
+      }
     >
-      <div className="text-xs text-(--muted)">{label}</div>
+      {colors ? (
+        <div
+          className="mb-2 h-1 w-8 rounded-full"
+          style={{ background: colors.bar }}
+        />
+      ) : null}
+      <div className={`text-xs ${colors || emphasize ? "" : "text-(--muted)"}`}>
+        {label}
+      </div>
       <div className="mt-1 text-lg font-medium">{formatEur(value)}</div>
     </div>
   );

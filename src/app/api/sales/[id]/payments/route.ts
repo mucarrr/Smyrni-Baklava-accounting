@@ -4,8 +4,8 @@ import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { Sale } from "@/lib/models/Sale";
 import { Payment } from "@/lib/models/Payment";
-import { Party } from "@/lib/models/Party";
 import { roundMoney } from "@/lib/vat";
+import { settleCustomerExcess } from "@/lib/customer-credit";
 
 const schema = z.object({
   amount: z.number().positive(),
@@ -45,11 +45,8 @@ export async function POST(
     const remaining = roundMoney(
       (sale.totalRevenue ?? 0) - (sale.paidAmount ?? 0)
     );
-    if (amount > remaining + 0.0001) {
-      throw new Error(
-        `Kalan alacaktan fazla tahsil edilemez (kalan: ${remaining.toFixed(2)} EUR)`
-      );
-    }
+    const applied = roundMoney(Math.min(amount, Math.max(remaining, 0)));
+    const excess = roundMoney(amount - applied);
 
     const date = toUtcNoon(parsed.data.date);
     const payment = await Payment.create({
@@ -59,18 +56,37 @@ export async function POST(
       method: parsed.data.method ?? "cash",
       date,
       saleId: sale._id,
-      note: parsed.data.note?.trim() || "Satış tahsilatı",
+      note:
+        parsed.data.note?.trim() ||
+        (excess > 0.0001
+          ? `Satış tahsilatı · fazla ${excess.toFixed(2)} EUR`
+          : "Satış tahsilatı"),
     });
 
-    sale.paidAmount = roundMoney((sale.paidAmount ?? 0) + amount);
+    sale.paidAmount = roundMoney((sale.paidAmount ?? 0) + applied);
     await sale.save();
+
+    const settled =
+      excess > 0.0001
+        ? await settleCustomerExcess(
+            String(sale.partyId),
+            excess,
+            String(sale._id)
+          )
+        : { appliedToDebts: 0, creditAdded: 0, saleCredit: 0 };
 
     const populated = await Sale.findById(sale._id)
       .populate("partyId", "name type")
       .lean();
 
     return NextResponse.json(
-      { payment, sale: populated },
+      {
+        payment,
+        sale: populated,
+        appliedToOtherDebts: settled.appliedToDebts,
+        creditAdded: settled.creditAdded,
+        saleCredit: settled.saleCredit,
+      },
       { status: 201 }
     );
   } catch (e) {

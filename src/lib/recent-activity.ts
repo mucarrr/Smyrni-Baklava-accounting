@@ -13,7 +13,8 @@ export type ActivityKind =
   | "payment"
   | "expense"
   | "stock"
-  | "deletion";
+  | "deletion"
+  | "update";
 
 export type ActivityItem = {
   id: string;
@@ -34,6 +35,7 @@ const KIND_LABEL: Record<ActivityKind, string> = {
   expense: "Gider",
   stock: "Stok",
   deletion: "Silindi",
+  update: "Düzeltme",
 };
 
 function partyName(partyId: unknown): string {
@@ -68,7 +70,7 @@ export async function getRecentActivity(limit = 100): Promise<ActivityItem[]> {
   await connectDb();
   const per = Math.max(limit, 50);
 
-  const [sales, purchases, payments, expenses, stocks, deletions] =
+  const [sales, purchases, payments, expenses, stocks, events] =
     await Promise.all([
       Sale.find()
         .sort({ createdAt: -1 })
@@ -104,7 +106,7 @@ export async function getRecentActivity(limit = 100): Promise<ActivityItem[]> {
         .populate("materialId", "name unit")
         .select("date type qty unitPrice code note materialId createdAt")
         .lean(),
-      ActivityEvent.find({ action: "delete" })
+      ActivityEvent.find({ action: { $in: ["delete", "update"] } })
         .sort({ createdAt: -1 })
         .limit(per)
         .lean(),
@@ -211,11 +213,12 @@ export async function getRecentActivity(limit = 100): Promise<ActivityItem[]> {
     });
   }
 
-  for (const d of deletions) {
+  for (const d of events) {
+    const isUpdate = d.action === "update";
     items.push({
-      id: `deletion-${String(d._id)}`,
-      kind: "deletion",
-      kindLabel: KIND_LABEL.deletion,
+      id: `${isUpdate ? "update" : "deletion"}-${String(d._id)}`,
+      kind: isUpdate ? "update" : "deletion",
+      kindLabel: isUpdate ? KIND_LABEL.update : KIND_LABEL.deletion,
       at: new Date(d.createdAt as Date),
       date: new Date(d.entityDate ?? d.createdAt),
       title: d.title || "Kayıt",

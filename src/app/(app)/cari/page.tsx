@@ -126,15 +126,11 @@ export default function CariPage() {
       setMsg("Ad zorunlu");
       return;
     }
-    if (editDraft.type === "staff") {
+    if (editDraft.type === "staff" && editDraft.salaryAmount !== "") {
       const salary = Number(editDraft.salaryAmount);
-      if (
-        editDraft.salaryAmount === "" ||
-        Number.isNaN(salary) ||
-        salary < 0
-      ) {
+      if (Number.isNaN(salary) || salary < 0) {
         setMsgError(true);
-        setMsg("Personel için maaş tutarı girin (EUR)");
+        setMsg("Maaş tutarı 0 veya üzeri olmalı");
         return;
       }
     }
@@ -190,11 +186,11 @@ export default function CariPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (type === "staff") {
+    if (type === "staff" && salaryAmount !== "") {
       const salary = Number(salaryAmount);
-      if (salaryAmount === "" || Number.isNaN(salary) || salary < 0) {
+      if (Number.isNaN(salary) || salary < 0) {
         setMsgError(true);
-        setMsg("Personel için maaş tutarı girin (EUR)");
+        setMsg("Maaş tutarı 0 veya üzeri olmalı");
         return;
       }
     }
@@ -229,7 +225,7 @@ export default function CariPage() {
       <div className="print:hidden">
         <PageHeader
           title="Cari"
-          description="Tedarikçi, şube, toptan, şahıs, personel. Borç/alacak hareketleri alım ve satış üzerinden oluşur; şahıs için Borçlar / Alacaklar’dan açılış."
+          description="Tedarikçi, şube, toptan, şahıs, personel. Aylık maaş sadece tutar girilince eklenir. Eski personel açık borcu Borçlar → Personel."
           actions={
             <button
               type="button"
@@ -302,7 +298,7 @@ export default function CariPage() {
             />
           </Field>
           {type === "staff" ? (
-            <Field label="Maaş (EUR / ay)">
+            <Field label="Aylık maaş (EUR, eski personelde boş)">
               <input
                 className={inputClass}
                 type="number"
@@ -310,7 +306,7 @@ export default function CariPage() {
                 min="0"
                 value={salaryAmount}
                 onChange={(e) => setSalaryAmount(e.target.value)}
-                required
+                placeholder="0"
               />
             </Field>
           ) : (

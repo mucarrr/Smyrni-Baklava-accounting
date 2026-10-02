@@ -131,7 +131,10 @@ export async function GET() {
         id: String(e._id),
         source: "expense" as const,
         date: e.date,
-        category: e.category,
+        category:
+          isStaff && !e.isOpening && party?.name
+            ? party.name
+            : e.category,
         description: e.isOpening
           ? e.description ||
             (isStaff ? "Açılış personel borcu" : "Açılış gider borcu")
@@ -148,8 +151,24 @@ export async function GET() {
     })
     .filter((x) => x.remaining > 0.0001);
 
-  const staffDebts = expenseRows.filter((r) => r.partyType === "staff");
-  const expenseDebts = expenseRows.filter((r) => r.partyType !== "staff");
+  const todayNoon = (() => {
+    const day = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Istanbul",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    return new Date(`${day}T12:00:00.000Z`);
+  })();
+  const notDueYet = (r: (typeof expenseRows)[number]) =>
+    !r.isOpening && new Date(r.date).getTime() > todayNoon.getTime();
+
+  const staffDebts = expenseRows.filter(
+    (r) => r.partyType === "staff" && r.isOpening
+  );
+  const expenseDebts = expenseRows.filter(
+    (r) => !(r.partyType === "staff" && r.isOpening) && !notDueYet(r)
+  );
 
   const expenseOpenTotal = roundMoney(
     expenseDebts.reduce((s, e) => s + e.remaining, 0)
@@ -192,10 +211,6 @@ export async function GET() {
   const personOpenTotal = roundMoney(
     personInvoices.reduce((s, r) => s + r.remaining, 0)
   );
-
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth();
 
   const allItems = [
     ...supplierInvoices.map((r) => ({
@@ -246,18 +261,6 @@ export async function GET() {
         ? `Açılış · borç ${formatPlain(r.total)} · ödenen ${formatPlain(r.paid)}`
         : `Borç ${formatPlain(r.total)} · ödenen ${formatPlain(r.paid)}`,
     })),
-    ...salaryRows
-      .filter((r) => r.amount > 0)
-      .map((r) => ({
-        id: r.id,
-        source: "salary" as const,
-        date: new Date(Date.UTC(y, m, 1)).toISOString(),
-        kindLabel: "Maaş (cari)",
-        name: r.partyName,
-        detail: "Aylık tanımlı maaş — gider kaydı ayrı oluşur",
-        amount: r.amount,
-        note: "Referans",
-      })),
   ].sort(
     (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
   );

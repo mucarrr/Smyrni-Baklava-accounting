@@ -94,6 +94,8 @@ export async function GET(req: Request) {
     method: "cash" | "bank";
     amount: number;
     isOpening: boolean;
+    manual: boolean;
+    rawNote: string;
     gelirNakit: number;
     gelirBanka: number;
     giderNakit: number;
@@ -120,7 +122,10 @@ export async function GET(req: Request) {
         ? (p.expenseId as { category?: string; description?: string })
         : null;
 
-    let note = (p.note || "").trim();
+    const rawNote = (p.note || "").trim();
+    const manual =
+      !isOpening && !p.purchaseId && !p.expenseId && !p.saleId;
+    let note = rawNote;
     if (!note) {
       if (isOpening) {
         note =
@@ -150,6 +155,8 @@ export async function GET(req: Request) {
       method,
       amount,
       isOpening,
+      manual,
+      rawNote,
       gelirNakit: asGelir && method === "cash" ? amount : 0,
       gelirBanka: asGelir && method === "bank" ? amount : 0,
       giderNakit: asGider && method === "cash" ? amount : 0,

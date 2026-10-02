@@ -5,6 +5,10 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+export function upperTr(value: string): string {
+  return value.toLocaleUpperCase("tr-TR");
+}
+
 export function formatEur(value: number): string {
   return new Intl.NumberFormat("tr-TR", {
     style: "currency",

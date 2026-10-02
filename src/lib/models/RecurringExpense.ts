@@ -24,6 +24,8 @@ const RecurringExpenseSchema = new Schema(
     amountNet: { type: Number, required: true, min: 0 },
     vatRate: { type: Number, enum: [0, 0.13, 0.24], default: 0 },
     method: { type: String, enum: EXPENSE_METHODS, default: "bank" },
+    /** Her ay bu gün (yoksa 1). Ay daha kısaysa ayın son günü. */
+    dayOfMonth: { type: Number, min: 1, max: 31, default: 1 },
     active: { type: Boolean, default: true },
   },
   { timestamps: true }

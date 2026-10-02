@@ -1,6 +1,25 @@
 import { Expense } from "@/lib/models/Payment";
 import { RecurringExpense } from "@/lib/models/RecurringExpense";
 import { Party } from "@/lib/models/Party";
+import { roundMoney } from "@/lib/vat";
+
+/** Ay içindeki gün; ay kısaysa son güne çekilir. month: 1–12 */
+export function dueNoonInMonth(year: number, month: number, dayOfMonth: number) {
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const day = Math.min(Math.max(dayOfMonth || 1, 1), lastDay);
+  return new Date(Date.UTC(year, month - 1, day, 12, 0, 0, 0));
+}
+
+/** İstanbul takviminde bugün, öğlen UTC */
+export function istanbulNoon(d = new Date()) {
+  const day = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Istanbul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+  return new Date(`${day}T12:00:00.000Z`);
+}
 
 export async function applyRecurringForMonth(month: string) {
   if (!/^\d{4}-\d{2}$/.test(month)) {
@@ -10,7 +29,9 @@ export async function applyRecurringForMonth(month: string) {
   const [y, m] = month.split("-").map(Number);
   const start = new Date(Date.UTC(y, m - 1, 1, 0, 0, 0, 0));
   const end = new Date(Date.UTC(y, m, 1, 0, 0, 0, 0));
-  const expenseDate = new Date(Date.UTC(y, m - 1, 1, 12, 0, 0, 0));
+  /** Maaş vadesi ayın son günü; kasa ancak ödeme kaydıyla düşer */
+  const salaryDate = new Date(Date.UTC(y, m, 0, 12, 0, 0, 0));
+  const today = istanbulNoon();
 
   const monthLabel = start.toLocaleDateString("tr-TR", {
     month: "long",
@@ -41,7 +62,27 @@ export async function applyRecurringForMonth(month: string) {
 
   for (const t of templates) {
     const key = `recurring:${String(t._id)}`;
+    const due = dueNoonInMonth(y, m, t.dayOfMonth || 1);
+    if (due > today) {
+      await Expense.deleteMany({
+        recurringKey: key,
+        isOpening: { $ne: true },
+        date: { $gte: start, $lt: end },
+        paidAmount: { $lte: 0.0001 },
+      });
+      skipped.push(`${t.category} (gün ${due.getUTCDate()})`);
+      continue;
+    }
     if (existingKeys.has(key)) {
+      await Expense.updateMany(
+        {
+          recurringKey: key,
+          isOpening: { $ne: true },
+          date: { $gte: start, $lt: end },
+          paidAmount: { $lte: 0.0001 },
+        },
+        { $set: { date: due } }
+      );
       skipped.push(`${t.category} (${t.description || "şablon"})`);
       continue;
     }
@@ -53,7 +94,7 @@ export async function applyRecurringForMonth(month: string) {
       description: desc,
       amountNet: t.amountNet,
       vatRate: t.vatRate ?? 0,
-      date: expenseDate,
+      date: due,
       method: t.method ?? "bank",
       paidAmount: 0,
       recurringKey: key,
@@ -68,27 +109,74 @@ export async function applyRecurringForMonth(month: string) {
 
   for (const p of staff) {
     const key = `salary:${String(p._id)}`;
-    if (existingKeys.has(key)) {
-      skipped.push(`maaş · ${p.name}`);
+    const name = (p.name || "").trim() || "personel";
+    const amount = p.salaryAmount ?? 0;
+    // Açık borç satırı ayın son gününden önce yazılmaz
+    if (salaryDate > istanbulNoon()) {
+      await Expense.deleteMany({
+        recurringKey: key,
+        isOpening: { $ne: true },
+        date: { $gte: start, $lt: end },
+        paidAmount: { $lte: 0.0001 },
+      });
+      skipped.push(`maaş · ${name} (ay sonu)`);
       continue;
     }
-    const desc = `${p.name} — ${monthLabel}`;
-    const amount = p.salaryAmount ?? 0;
-    await Expense.create({
-      kind: "isletme",
-      category: "maaş",
-      description: desc,
-      amountNet: amount,
-      vatRate: 0,
-      date: expenseDate,
-      method: "bank",
-      partyId: p._id,
-      paidAmount: 0,
-      recurringKey: key,
-    });
+    await Expense.updateMany(
+      { recurringKey: key, isOpening: { $ne: true } },
+      { $set: { category: name } }
+    );
+    await Expense.updateMany(
+      {
+        recurringKey: key,
+        isOpening: { $ne: true },
+        date: { $gte: start, $lt: end },
+      },
+      { $set: { date: salaryDate } }
+    );
+    if (existingKeys.has(key)) {
+      skipped.push(`maaş · ${name}`);
+      continue;
+    }
+    const credit = roundMoney(p.salaryCredit ?? 0);
+    let applied = 0;
+    if (credit > 0.0001 && amount > 0) {
+      applied = roundMoney(Math.min(credit, amount));
+      const updated = await Party.findOneAndUpdate(
+        { _id: p._id, salaryCredit: { $gte: applied - 0.0001 } },
+        { $inc: { salaryCredit: -applied } }
+      );
+      if (!updated) applied = 0;
+    }
+    const desc =
+      applied > 0.0001
+        ? `maaş — ${monthLabel} · avans ${applied.toFixed(2)} EUR düşüldü`
+        : `maaş — ${monthLabel}`;
+    try {
+      await Expense.create({
+        kind: "isletme",
+        category: name,
+        description: desc,
+        amountNet: amount,
+        vatRate: 0,
+        date: salaryDate,
+        method: "bank",
+        partyId: p._id,
+        paidAmount: applied,
+        recurringKey: key,
+      });
+    } catch (err) {
+      if (applied > 0.0001) {
+        await Party.updateOne(
+          { _id: p._id },
+          { $inc: { salaryCredit: applied } }
+        );
+      }
+      throw err;
+    }
     existingKeys.add(key);
     created.push({
-      category: "maaş",
+      category: name,
       description: desc,
       amountNet: amount,
     });

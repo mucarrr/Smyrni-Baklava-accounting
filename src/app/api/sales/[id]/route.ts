@@ -11,6 +11,7 @@ import { Product } from "@/lib/models/Product";
 import { buildSaleLines, rememberPartyPrices } from "@/lib/sales";
 import { roundMoney } from "@/lib/vat";
 import { logDeletion } from "@/lib/activity-log";
+import { settleCustomerExcess } from "@/lib/customer-credit";
 
 const lineSchema = z.object({
   productId: z.string().min(1),
@@ -84,10 +85,10 @@ export async function PATCH(
       const built = await buildSaleLines(partyId, inputLines, {
         invoiced: sale.invoiced !== false,
       });
-      if ((sale.paidAmount ?? 0) > built.totalGross + 0.0001) {
-        throw new Error(
-          `Tahsilat (${roundMoney(sale.paidAmount ?? 0)} EUR) yeni cirodan büyük olamaz (${built.totalGross} EUR)`
-        );
+      const over = roundMoney((sale.paidAmount ?? 0) - built.totalGross);
+      if (over > 0.0001) {
+        sale.paidAmount = built.totalGross;
+        await settleCustomerExcess(String(sale.partyId), over, String(sale._id));
       }
       sale.lines = built.lines as typeof sale.lines;
       sale.totalRevenue = built.totalGross;

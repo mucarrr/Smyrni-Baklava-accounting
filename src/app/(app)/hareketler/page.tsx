@@ -16,6 +16,7 @@ const KIND_CLASS: Record<ActivityKind, string> = {
   expense: "bg-rose-50 text-rose-800",
   stock: "bg-stone-100 text-stone-700",
   deletion: "bg-red-100 text-red-800",
+  update: "bg-violet-50 text-violet-800",
 };
 
 function formatAt(d: Date): string {
@@ -42,7 +43,7 @@ export default async function HareketlerPage() {
     <div>
       <PageHeader
         title="Son hareketler"
-        description="Sisteme girilen ve silinen son 100 kayıt (satış, alım, tahsilat/ödeme, gider, stok). Kim yaptı bilgisi yok."
+        description="Sisteme girilen, düzeltilen ve silinen son 100 kayıt (satış, alım, tahsilat/ödeme, gider, stok). Kim yaptı bilgisi yok."
       />
 
       {error ? (

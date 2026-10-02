@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/primitives";
 import {
   formatEur,
+  upperTr,
   formatDateTr,
   todayInputValue,
   dateInputToIso,
@@ -403,12 +404,6 @@ export default function BorclarPage() {
         />
       </div>
 
-      <div className="mb-4 hidden print:block">
-        <h1 className="text-xl font-semibold">Smyrni — Borçlar</h1>
-        <p className="mt-1 text-sm">
-          {new Date().toLocaleDateString("tr-TR")}
-        </p>
-      </div>
 
       {error ? (
         <p className="mb-3 text-sm text-red-700 print:hidden">{error}</p>
@@ -529,7 +524,7 @@ export default function BorclarPage() {
                   "diğer",
                 ].map((c) => (
                   <option key={c} value={c}>
-                    {c}
+                    {upperTr(c)}
                   </option>
                 ))}
               </select>
@@ -607,6 +602,12 @@ export default function BorclarPage() {
                 ’den şahıs ekle.
               </p>
             ) : null}
+            {kind === "staff" ? (
+              <p className="mt-2 text-sm text-(--muted)">
+                Eski personelin açık borcu buradan. Cari’de aylık maaşı boş
+                bırak; tutar girilirse her ay maaş yazılır.
+              </p>
+            ) : null}
             {kind === "staff" && !staffParties.length ? (
               <p className="mt-2 text-sm text-amber-700">
                 Önce <Link href="/cari" className="underline">Cari</Link>
@@ -619,25 +620,29 @@ export default function BorclarPage() {
 
       {data ? (
         <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 print:hidden">
             <SummaryCard
-              label="Tedarikçi açık borç"
+              label="Tedarikçi"
               value={data.totals.supplierOpen}
+              tone={PRINT_TONES.supplier}
             />
             <SummaryCard
-              label="Şahıs açık borç"
+              label="Şahıs"
               value={data.totals.personOpen ?? 0}
+              tone={PRINT_TONES.person}
             />
             <SummaryCard
-              label="Personel açık borç"
+              label="Personel"
               value={data.totals.staffOpen ?? 0}
+              tone={PRINT_TONES.staff}
             />
             <SummaryCard
-              label="Sabit gider açık borç"
+              label="Sabit gider"
               value={data.totals.expenseOpen}
+              tone={PRINT_TONES.expense}
             />
             <SummaryCard
-              label="Aylık maaş (cari)"
+              label="Aylık maaş"
               value={data.totals.salaryMonthly}
             />
             <SummaryCard
@@ -647,6 +652,9 @@ export default function BorclarPage() {
             />
           </div>
 
+          <DebtsPrint data={data} />
+
+          <div className="print:hidden space-y-4">
           <Panel className="overflow-x-auto print:border print:p-2">
             <h3 className="mb-2 text-sm font-medium">Tüm kalemler</h3>
             <table className="w-full min-w-140 text-left text-sm">
@@ -688,9 +696,11 @@ export default function BorclarPage() {
           </Panel>
 
           <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 text-sm font-medium">
-              Tedarikçi açık faturalar / açılış
-            </h3>
+            <ScreenBand
+              title="Tedarikçi"
+              total={data.totals.supplierOpen}
+              tone={PRINT_TONES.supplier}
+            />
             <table className="w-full min-w-140 text-left text-sm">
               <thead className="text-(--muted)">
                 <tr>
@@ -797,9 +807,11 @@ export default function BorclarPage() {
           ) : null}
 
           <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 text-sm font-medium">
-              Şahıs açık borçlar / açılış
-            </h3>
+            <ScreenBand
+              title="Şahıs"
+              total={data.totals.personOpen ?? 0}
+              tone={PRINT_TONES.person}
+            />
             <table className="w-full min-w-140 text-left text-sm">
               <thead className="text-(--muted)">
                 <tr>
@@ -904,9 +916,11 @@ export default function BorclarPage() {
           ) : null}
 
           <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 text-sm font-medium">
-              Sabit gider açık borçlar
-            </h3>
+            <ScreenBand
+              title="Sabit gider"
+              total={data.totals.expenseOpen}
+              tone={PRINT_TONES.expense}
+            />
             <table className="w-full min-w-140 text-left text-sm">
               <thead className="text-(--muted)">
                 <tr>
@@ -924,7 +938,7 @@ export default function BorclarPage() {
                   <tr key={e.id} className="border-t border-(--line)">
                     <td className="py-2">{formatDateTr(e.date)}</td>
                     <td className="py-2">
-                      {e.category}
+                      {upperTr(e.category)}
                       {e.isOpening ? (
                         <span className="ml-1 text-xs text-(--muted)">
                           (açılış)
@@ -980,9 +994,11 @@ export default function BorclarPage() {
           </Panel>
 
           <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 text-sm font-medium">
-              Personel açık borçlar / açılış
-            </h3>
+            <ScreenBand
+              title="Personel"
+              total={data.totals.staffOpen ?? 0}
+              tone={PRINT_TONES.staff}
+            />
             <table className="w-full min-w-140 text-left text-sm">
               <thead className="text-(--muted)">
                 <tr>
@@ -1116,9 +1132,222 @@ export default function BorclarPage() {
               </tbody>
             </table>
           </Panel>
+          </div>
         </div>
       ) : null}
     </div>
+  );
+}
+
+const PRINT_TONES = {
+  supplier: { bar: "#1f6b4a", soft: "#e7f3ec", ink: "#143d2b" },
+  person: { bar: "#9a6412", soft: "#fbf3df", ink: "#5c3b08" },
+  staff: { bar: "#1d4e89", soft: "#e7f0f8", ink: "#163a66" },
+  expense: { bar: "#6b3a4e", soft: "#f7eef2", ink: "#4a2433" },
+} as const;
+
+function DebtsPrint({ data }: { data: DebtsPayload }) {
+  const expenseGroups = new Map<string, ExpenseDebt[]>();
+  for (const row of data.expenseDebts) {
+    const key = upperTr(row.category || "diğer");
+    const list = expenseGroups.get(key) ?? [];
+    list.push(row);
+    expenseGroups.set(key, list);
+  }
+  const groups = Array.from(expenseGroups.entries()).sort((a, b) =>
+    a[0].localeCompare(b[0], "tr")
+  );
+  const chips = [
+    { label: "Tedarikçi", value: data.totals.supplierOpen, tone: PRINT_TONES.supplier },
+    { label: "Şahıs", value: data.totals.personOpen ?? 0, tone: PRINT_TONES.person },
+    { label: "Personel", value: data.totals.staffOpen ?? 0, tone: PRINT_TONES.staff },
+    { label: "Sabit gider", value: data.totals.expenseOpen, tone: PRINT_TONES.expense },
+  ];
+
+  return (
+    <div className="hidden print:block">
+      <div className="mb-3 flex items-end justify-between border-b-2 border-[#1f6b4a] pb-2">
+        <div>
+          <p className="text-[10px] font-medium tracking-[0.14em] text-[#1f6b4a]">
+            SMYRNI
+          </p>
+          <h1 className="text-lg leading-tight font-semibold">Borçlar</h1>
+          <p className="text-xs text-[#5a6a60]">
+            Güncel açık borç · {new Date().toLocaleDateString("tr-TR")}
+          </p>
+        </div>
+        <div className="text-right">
+          <p className="text-[10px] tracking-wide text-[#5a6a60]">TOPLAM</p>
+          <p className="text-lg font-semibold text-[#1f6b4a]">
+            {formatEur(data.totals.combined)}
+          </p>
+        </div>
+      </div>
+
+      <div className="mb-4 grid grid-cols-4 gap-2">
+        {chips.map((chip) => (
+          <div
+            key={chip.label}
+            className="rounded-md px-2 py-1.5"
+            style={{ background: chip.tone.soft, color: chip.tone.ink }}
+          >
+            <div
+              className="mb-0.5 h-1 w-8 rounded-full"
+              style={{ background: chip.tone.bar }}
+            />
+            <p className="text-[10px]">{chip.label}</p>
+            <p className="text-sm font-semibold">{formatEur(chip.value)}</p>
+          </div>
+        ))}
+      </div>
+
+      <PrintBalanceTable
+        title="Tedarikçi"
+        nameLabel="Tedarikçi"
+        tone={PRINT_TONES.supplier}
+        rows={data.supplierBalances}
+        total={data.totals.supplierOpen}
+      />
+      <PrintBalanceTable
+        title="Şahıs"
+        nameLabel="Şahıs"
+        tone={PRINT_TONES.person}
+        rows={data.personBalances ?? []}
+        total={data.totals.personOpen ?? 0}
+      />
+      <PrintBalanceTable
+        title="Personel"
+        nameLabel="Personel"
+        tone={PRINT_TONES.staff}
+        rows={data.staffBalances ?? []}
+        total={data.totals.staffOpen ?? 0}
+      />
+
+      {groups.length ? (
+        <section className="mt-4 break-inside-avoid">
+          <PrintBand
+            title="Sabit gider"
+            total={data.totals.expenseOpen}
+            tone={PRINT_TONES.expense}
+          />
+          <table className="w-full text-left text-[12px]">
+            <tbody>
+              {groups.map(([category, rows]) => {
+                const sub = rows.reduce((s, r) => s + r.remaining, 0);
+                return (
+                  <CategoryBlock
+                    key={category}
+                    category={category}
+                    subtotal={sub}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function ScreenBand({
+  title,
+  total,
+  tone,
+}: {
+  title: string;
+  total: number;
+  tone: { bar: string; soft: string; ink: string };
+}) {
+  return (
+    <div
+      className="mb-3 flex items-center justify-between rounded-md px-3 py-2 text-sm text-white"
+      style={{ background: tone.bar }}
+    >
+      <h3 className="font-semibold tracking-wide">{upperTr(title)}</h3>
+      <span className="font-semibold">{formatEur(total)}</span>
+    </div>
+  );
+}
+
+function PrintBand({
+  title,
+  total,
+  tone,
+}: {
+  title: string;
+  total: number;
+  tone: { bar: string; soft: string; ink: string };
+}) {
+  return (
+    <div
+      className="mb-1 flex items-center justify-between rounded-sm px-2 py-1 text-[12px] text-white"
+      style={{ background: tone.bar }}
+    >
+      <span className="font-semibold tracking-wide">{upperTr(title)}</span>
+      <span className="font-semibold">{formatEur(total)}</span>
+    </div>
+  );
+}
+
+function CategoryBlock({
+  category,
+  subtotal,
+}: {
+  category: string;
+  subtotal: number;
+}) {
+  return (
+    <>
+      <tr style={{ background: PRINT_TONES.expense.soft }}>
+        <td className="px-2 py-1 text-[11px] font-semibold">{category}</td>
+        <td className="px-2 py-1 text-right text-[11px] font-semibold">
+          {formatEur(subtotal)}
+        </td>
+      </tr>
+    </>
+  );
+}
+
+function PrintBalanceTable({
+  title,
+  nameLabel,
+  rows,
+  total,
+  tone,
+}: {
+  title: string;
+  nameLabel: string;
+  rows: SupplierBalance[];
+  total: number;
+  tone: { bar: string; soft: string; ink: string };
+}) {
+  if (!rows.length) return null;
+  return (
+    <section className="mt-4 break-inside-avoid">
+      <PrintBand title={title} total={total} tone={tone} />
+      <table className="w-full text-left text-[12px]">
+        <thead>
+          <tr style={{ background: tone.soft, color: tone.ink }}>
+            <th className="px-2 py-1 font-medium">{nameLabel}</th>
+            <th className="px-2 py-1 text-right font-medium">Kalan</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr
+              key={r.partyName}
+              style={{ background: i % 2 === 1 ? tone.soft : "white" }}
+            >
+              <td className="px-2 py-1 font-medium">{r.partyName}</td>
+              <td className="px-2 py-1 text-right font-medium">
+                {formatEur(r.remaining)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 
@@ -1126,16 +1355,35 @@ function SummaryCard({
   label,
   value,
   emphasize,
+  className,
+  tone,
 }: {
   label: string;
   value: number;
   emphasize?: boolean;
+  className?: string;
+  tone?: { bar: string; soft: string; ink: string };
 }) {
   return (
     <div
-      className={`rounded-lg border border-(--line) px-3 py-3 ${emphasize ? "bg-(--accent-soft)" : "bg-(--panel)"}`}
+      className={`rounded-lg border px-3 py-3 ${className ?? ""} ${tone || emphasize ? "" : "border-(--line) bg-(--panel)"}`}
+      style={
+        tone
+          ? { background: tone.soft, color: tone.ink, borderColor: tone.soft }
+          : emphasize
+            ? { background: "#1f6b4a", color: "white", borderColor: "#1f6b4a" }
+            : undefined
+      }
     >
-      <div className="text-xs text-(--muted)">{label}</div>
+      {tone ? (
+        <div
+          className="mb-1.5 h-1 w-8 rounded-full"
+          style={{ background: tone.bar }}
+        />
+      ) : null}
+      <div className={`text-xs ${tone || emphasize ? "opacity-80" : "text-(--muted)"}`}>
+        {label}
+      </div>
       <div className="mt-1 text-lg font-medium">{formatEur(value)}</div>
     </div>
   );

@@ -47,6 +47,7 @@ export async function GET(req: Request) {
       isOpening: { $ne: true },
     })
       .sort({ category: 1, date: 1 })
+      .populate("partyId", "name type")
       .lean(),
     StockMovement.find({
       date: { $gte: start, $lt: end },
@@ -108,7 +109,17 @@ export async function GET(req: Request) {
     const g = grossFromNet(net, vatRate);
     expenseNet += net;
     expenseGross += g;
-    const cat = (e.category || "diğer").trim() || "diğer";
+    const party =
+      e.partyId && typeof e.partyId === "object" && "name" in e.partyId
+        ? (e.partyId as { name?: string; type?: string })
+        : null;
+    const rawCat = (e.category || "diğer").trim() || "diğer";
+    const salaryLine =
+      String(e.recurringKey || "").startsWith("salary:") ||
+      (party?.type === "staff" && rawCat.toLocaleLowerCase("tr-TR") === "maaş");
+    const cat = salaryLine
+      ? (party?.name || "").trim() || rawCat
+      : rawCat;
     const cur = byCategory.get(cat) ?? {
       category: cat,
       net: 0,

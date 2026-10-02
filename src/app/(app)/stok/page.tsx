@@ -121,6 +121,10 @@ export default function StokPage() {
   const [usedRowError, setUsedRowError] = useState<Record<string, string>>({});
   const [usedBusy, setUsedBusy] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [nameEditKey, setNameEditKey] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState("");
+  const [materialCodeDraft, setMaterialCodeDraft] = useState("");
+  const [nameBusy, setNameBusy] = useState(false);
   const [editDraft, setEditDraft] = useState({
     date: "",
     code: "",
@@ -371,6 +375,40 @@ export default function StokPage() {
     setOpeningDate("");
     setMsgError(false);
     setMsg("Açılış stoğu kaydedildi");
+    load();
+  }
+
+  async function saveMaterialCard(
+    materials: Material[],
+    singleCode: boolean
+  ) {
+    const nextName = nameDraft.trim();
+    if (!nextName) {
+      setMsgError(true);
+      setMsg("Hammadde adı zorunlu");
+      return;
+    }
+    setNameBusy(true);
+    let failed = false;
+    for (const m of materials) {
+      const body: { name: string; code?: string } = { name: nextName };
+      if (singleCode) body.code = materialCodeDraft.trim();
+      const res = await fetch(`/api/materials/${m._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) failed = true;
+    }
+    setNameBusy(false);
+    if (failed) {
+      setMsgError(true);
+      setMsg("Hammadde güncellenemedi");
+      return;
+    }
+    setNameEditKey(null);
+    setMsgError(false);
+    setMsg("Hammadde güncellendi");
     load();
   }
 
@@ -753,6 +791,55 @@ export default function StokPage() {
                     </div>
                   </button>
 
+                  {nameEditKey === g.key ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        className={`${inputClass} w-44`}
+                        value={nameDraft}
+                        onChange={(e) => setNameDraft(e.target.value)}
+                        aria-label="Hammadde adı"
+                      />
+                      {g.materials.length === 1 ? (
+                        <input
+                          className={`${inputClass} w-28`}
+                          value={materialCodeDraft}
+                          onChange={(e) => setMaterialCodeDraft(e.target.value)}
+                          aria-label="Ürün kodu"
+                          placeholder="Kod"
+                        />
+                      ) : null}
+                      <button
+                        type="button"
+                        className={`${btnPrimary} px-2 py-1 text-xs`}
+                        disabled={nameBusy}
+                        onClick={() =>
+                          saveMaterialCard(g.materials, g.materials.length === 1)
+                        }
+                      >
+                        Kaydet
+                      </button>
+                      <button
+                        type="button"
+                        className={`${btnGhost} px-2 py-1 text-xs`}
+                        disabled={nameBusy}
+                        onClick={() => setNameEditKey(null)}
+                      >
+                        İptal
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className={`${btnGhost} shrink-0 px-2 py-1 text-xs`}
+                      onClick={() => {
+                        setNameEditKey(g.key);
+                        setNameDraft(g.name);
+                        setMaterialCodeDraft(g.materials[0]?.code?.trim() ?? "");
+                      }}
+                    >
+                      Ad / kod
+                    </button>
+                  )}
                   <Link
                     href={detailHref(g.key)}
                     className="shrink-0 text-sm underline underline-offset-2 hover:text-(--accent)"

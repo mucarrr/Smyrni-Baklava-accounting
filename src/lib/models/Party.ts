@@ -35,6 +35,10 @@ const PartySchema = new Schema(
     notes: { type: String, default: "" },
     /** Personel aylık maaş (EUR, net/brüt kullanıcıya bırakıldı) */
     salaryAmount: { type: Number, default: 0, min: 0 },
+    /** Fazla maaş ödemesi; sonraki maaş borcundan düşülür */
+    salaryCredit: { type: Number, default: 0, min: 0 },
+    /** Fazla müşteri tahsilatı; sonraki sevkiyata düşülür */
+    saleCredit: { type: Number, default: 0, min: 0 },
     active: { type: Boolean, default: true },
   },
   { timestamps: true }

@@ -8,7 +8,7 @@ import {
   EXPENSE_METHODS,
 } from "@/lib/models/Payment";
 import { RecurringExpense } from "@/lib/models/RecurringExpense";
-import { Party } from "@/lib/models/Party";
+import { dueNoonInMonth, istanbulNoon } from "@/lib/expenses-recurring";
 
 /** Elektrik/su/doğalgaz/maaş otomatik aylığa alınmaz */
 const NO_RECURRING = new Set(["elektrik", "su", "doğalgaz", "maaş"]);
@@ -40,7 +40,7 @@ export async function GET() {
   const items = await Expense.find()
     .sort({ date: -1, createdAt: -1 })
     .limit(200)
-    .populate("partyId", "name")
+    .populate("partyId", "name type")
     .lean();
   return NextResponse.json(items);
 }
@@ -72,9 +72,29 @@ export async function POST(req: Request) {
         amountNet: data.amountNet,
         vatRate: data.vatRate,
         method: data.method ?? "bank",
+        dayOfMonth: toUtcNoon(data.date).getUTCDate(),
         active: true,
       });
       recurringKey = `recurring:${String(tpl._id)}`;
+    }
+
+    const entered = toUtcNoon(data.date);
+    const due = dueNoonInMonth(
+      entered.getUTCFullYear(),
+      entered.getUTCMonth() + 1,
+      entered.getUTCDate()
+    );
+    if (data.monthlyRecurring && istanbulNoon() < due) {
+      return NextResponse.json(
+        {
+          monthlyRecurring: true,
+          deferredUntilDue: true,
+          category: data.category,
+          amountNet: data.amountNet,
+          dayOfMonth: entered.getUTCDate(),
+        },
+        { status: 201 }
+      );
     }
 
     const item = await Expense.create({
@@ -83,7 +103,7 @@ export async function POST(req: Request) {
       description: data.description ?? "",
       amountNet: data.amountNet,
       vatRate: data.vatRate,
-      date: toUtcNoon(data.date),
+      date: data.monthlyRecurring ? due : entered,
       method: data.method ?? "cash",
       partyId: data.partyId || undefined,
       paidAmount: 0,
@@ -91,7 +111,7 @@ export async function POST(req: Request) {
     });
 
     const populated = await Expense.findById(item._id)
-      .populate("partyId", "name")
+      .populate("partyId", "name type")
       .lean();
     return NextResponse.json(
       { ...populated, monthlyRecurring: !!data.monthlyRecurring },

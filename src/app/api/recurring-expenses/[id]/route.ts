@@ -6,7 +6,7 @@ import {
   RecurringExpense,
   RECURRING_FIXED_CATEGORIES,
 } from "@/lib/models/RecurringExpense";
-import { EXPENSE_METHODS } from "@/lib/models/Payment";
+import { Expense, EXPENSE_METHODS } from "@/lib/models/Payment";
 import { logDeletion } from "@/lib/activity-log";
 
 const updateSchema = z.object({
@@ -39,6 +39,16 @@ export async function PATCH(
   }).lean();
   if (!item) {
     return NextResponse.json({ error: "Şablon bulunamadı" }, { status: 404 });
+  }
+  if (parsed.data.amountNet !== undefined) {
+    await Expense.updateMany(
+      {
+        recurringKey: `recurring:${id}`,
+        isOpening: { $ne: true },
+        paidAmount: { $lte: 0.0001 },
+      },
+      { $set: { amountNet: parsed.data.amountNet } }
+    );
   }
   return NextResponse.json(item);
 }

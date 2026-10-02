@@ -15,6 +15,7 @@ import {
   currentMonthInput,
   todayInputValue,
   dateInputToIso,
+  toDateInputValue,
 } from "@/lib/utils";
 import { useRegisterShare } from "@/components/share/ShareContext";
 import { expectJson, readJsonBody, jsonErrorMessage } from "@/lib/http";
@@ -27,6 +28,8 @@ type KasaRow = {
   method: "cash" | "bank";
   amount: number;
   isOpening?: boolean;
+  manual?: boolean;
+  rawNote?: string;
   gelirNakit: number;
   gelirBanka: number;
   giderNakit: number;
@@ -76,6 +79,12 @@ export default function KasaPage() {
   const [openCash, setOpenCash] = useState("");
   const [openBank, setOpenBank] = useState("");
   const [openNote, setOpenNote] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDirection, setEditDirection] = useState<"receive" | "pay">("pay");
+  const [editMethod, setEditMethod] = useState<"cash" | "bank">("bank");
+  const [editAmount, setEditAmount] = useState("");
+  const [editDate, setEditDate] = useState("");
+  const [editNote, setEditNote] = useState("");
 
   async function load(m = month) {
     setLoading(true);
@@ -182,6 +191,68 @@ export default function KasaPage() {
     setMsg(
       `Açılış bakiyesi kaydedildi${cash > 0 ? ` · nakit ${formatEur(cash)}` : ""}${bank > 0 ? ` · banka ${formatEur(bank)}` : ""}`
     );
+    load();
+  }
+
+  function startEdit(row: KasaRow) {
+    setEditingId(row.id);
+    setEditDirection(row.direction);
+    setEditMethod(row.method);
+    setEditAmount(String(row.amount));
+    setEditDate(toDateInputValue(row.date));
+    setEditNote(row.rawNote || "");
+    setMsg("");
+  }
+
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingId) return;
+    const n = Number(editAmount);
+    if (!(n > 0)) {
+      setMsgError(true);
+      setMsg("Tutar zorunlu");
+      return;
+    }
+    setBusy(true);
+    const res = await fetch(`/api/kasa/${editingId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        direction: editDirection,
+        method: editMethod,
+        amount: n,
+        date: dateInputToIso(editDate),
+        note: editNote.trim(),
+      }),
+    });
+    const json = await readJsonBody(res);
+    setBusy(false);
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg(jsonErrorMessage(json, "Güncellenemedi"));
+      return;
+    }
+    setEditingId(null);
+    setMsgError(false);
+    setMsg("Kasa hareketi güncellendi");
+    load();
+  }
+
+  async function removeManual(row: KasaRow) {
+    if (!row.manual) return;
+    if (!window.confirm(`${row.note} silinsin mi?`)) return;
+    setBusy(true);
+    const res = await fetch(`/api/kasa/${row.id}`, { method: "DELETE" });
+    const json = await readJsonBody(res);
+    setBusy(false);
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg(jsonErrorMessage(json, "Silinemedi"));
+      return;
+    }
+    if (editingId === row.id) setEditingId(null);
+    setMsgError(false);
+    setMsg("Kasa hareketi silindi");
     load();
   }
 
@@ -424,57 +495,149 @@ export default function KasaPage() {
                   <th className="pb-2 font-medium">Gelir banka</th>
                   <th className="pb-2 font-medium">Gider nakit</th>
                   <th className="pb-2 font-medium">Gider banka</th>
-                  <th className="pb-2 font-medium print:hidden w-20" />
+                  <th className="pb-2 font-medium print:hidden w-36" />
                 </tr>
               </thead>
               <tbody>
-                {data.rows.map((r) => (
-                  <tr key={r.id} className="border-t border-(--line)">
-                    <td className="py-2 whitespace-nowrap">
-                      {formatDateTr(r.date)}
-                    </td>
-                    <td className="py-2">
-                      {r.note}
-                      {r.isOpening ? (
-                        <span className="ml-1 text-xs text-(--muted)">
-                          (açılış)
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="py-2">
-                      {r.isOpening && r.method === "cash"
-                        ? formatEur(r.amount)
-                        : r.gelirNakit
-                          ? formatEur(r.gelirNakit)
-                          : "—"}
-                    </td>
-                    <td className="py-2">
-                      {r.isOpening && r.method === "bank"
-                        ? formatEur(r.amount)
-                        : r.gelirBanka
-                          ? formatEur(r.gelirBanka)
-                          : "—"}
-                    </td>
-                    <td className="py-2">
-                      {r.giderNakit ? formatEur(r.giderNakit) : "—"}
-                    </td>
-                    <td className="py-2">
-                      {r.giderBanka ? formatEur(r.giderBanka) : "—"}
-                    </td>
-                    <td className="py-2 print:hidden">
-                      {r.isOpening ? (
-                        <button
-                          type="button"
-                          className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
-                          disabled={busy}
-                          onClick={() => removeOpening(r)}
+                {data.rows.map((r) =>
+                  editingId === r.id ? (
+                    <tr key={r.id} className="border-t border-(--line)">
+                      <td className="py-2" colSpan={7}>
+                        <form
+                          onSubmit={saveEdit}
+                          className="grid gap-2 md:grid-cols-6"
                         >
-                          Sil
-                        </button>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
+                          <select
+                            className={inputClass}
+                            value={editDirection}
+                            onChange={(e) =>
+                              setEditDirection(
+                                e.target.value as "receive" | "pay"
+                              )
+                            }
+                          >
+                            <option value="receive">Gelir</option>
+                            <option value="pay">Gider</option>
+                          </select>
+                          <select
+                            className={inputClass}
+                            value={editMethod}
+                            onChange={(e) =>
+                              setEditMethod(e.target.value as "cash" | "bank")
+                            }
+                          >
+                            <option value="cash">Nakit</option>
+                            <option value="bank">Banka</option>
+                          </select>
+                          <input
+                            className={inputClass}
+                            type="date"
+                            value={editDate}
+                            onChange={(e) => setEditDate(e.target.value)}
+                            required
+                          />
+                          <input
+                            className={inputClass}
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={editAmount}
+                            onChange={(e) => setEditAmount(e.target.value)}
+                            required
+                          />
+                          <input
+                            className={inputClass}
+                            value={editNote}
+                            onChange={(e) => setEditNote(e.target.value)}
+                            placeholder="Açıklama"
+                          />
+                          <div className="flex gap-1">
+                            <button
+                              className={`${btnPrimary} px-2 py-1 text-xs`}
+                              type="submit"
+                              disabled={busy}
+                            >
+                              Kaydet
+                            </button>
+                            <button
+                              type="button"
+                              className={`${btnGhost} px-2 py-1 text-xs`}
+                              disabled={busy}
+                              onClick={() => setEditingId(null)}
+                            >
+                              İptal
+                            </button>
+                          </div>
+                        </form>
+                      </td>
+                    </tr>
+                  ) : (
+                    <tr key={r.id} className="border-t border-(--line)">
+                      <td className="py-2 whitespace-nowrap">
+                        {formatDateTr(r.date)}
+                      </td>
+                      <td className="py-2">
+                        {r.note}
+                        {r.isOpening ? (
+                          <span className="ml-1 text-xs text-(--muted)">
+                            (açılış)
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="py-2">
+                        {r.isOpening && r.method === "cash"
+                          ? formatEur(r.amount)
+                          : r.gelirNakit
+                            ? formatEur(r.gelirNakit)
+                            : "—"}
+                      </td>
+                      <td className="py-2">
+                        {r.isOpening && r.method === "bank"
+                          ? formatEur(r.amount)
+                          : r.gelirBanka
+                            ? formatEur(r.gelirBanka)
+                            : "—"}
+                      </td>
+                      <td className="py-2">
+                        {r.giderNakit ? formatEur(r.giderNakit) : "—"}
+                      </td>
+                      <td className="py-2">
+                        {r.giderBanka ? formatEur(r.giderBanka) : "—"}
+                      </td>
+                      <td className="py-2 print:hidden">
+                        {r.manual ? (
+                          <div className="flex gap-1">
+                            <button
+                              type="button"
+                              className={`${btnGhost} px-2 py-1 text-xs`}
+                              disabled={busy}
+                              onClick={() => startEdit(r)}
+                            >
+                              Düzelt
+                            </button>
+                            <button
+                              type="button"
+                              className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                              disabled={busy}
+                              onClick={() => removeManual(r)}
+                            >
+                              Sil
+                            </button>
+                          </div>
+                        ) : r.isOpening ? (
+                          <button
+                            type="button"
+                            className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                            disabled={busy}
+                            onClick={() => removeOpening(r)}
+                          >
+                            Sil
+                          </button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  )
+                )}
                 {!data.rows.length ? (
                   <tr>
                     <td colSpan={7} className="py-4 text-(--muted)">

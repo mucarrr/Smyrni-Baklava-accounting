@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   PageHeader,
   Panel,
@@ -39,6 +40,7 @@ type OpenSale = {
 
 type CustomerBalance = {
   partyName: string;
+  partyType: string;
   partyTypeLabel: string;
   total: number;
   paid: number;
@@ -55,7 +57,14 @@ type AllItem = {
   note: string;
 };
 
+type CreditRow = {
+  partyName: string;
+  partyTypeLabel: string;
+  saleCredit: number;
+};
+
 type Payload = {
+  credits?: CreditRow[];
   totals: {
     storeOpen: number;
     wholesaleOpen: number;
@@ -69,6 +78,7 @@ type Payload = {
 };
 
 export default function AlacaklarPage() {
+  const router = useRouter();
   const [data, setData] = useState<Payload | null>(null);
   const [parties, setParties] = useState<Party[]>([]);
   const [error, setError] = useState("");
@@ -165,7 +175,10 @@ export default function AlacaklarPage() {
   }
 
   function startEdit(s: OpenSale) {
-    if (!s.isOpening) return;
+    if (!s.isOpening) {
+      router.push(`/tepsi?duzenle=${encodeURIComponent(s.id)}`);
+      return;
+    }
     setEditingId(s.id);
     setPartyId(s.partyId || "");
     setDate(toDateInputValue(s.date));
@@ -177,11 +190,11 @@ export default function AlacaklarPage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  async function removeOpening(s: OpenSale) {
-    if (!s.isOpening) return;
+  async function removeRow(s: OpenSale) {
+    const label = s.isOpening ? "açılış alacağı" : "satışı";
     if (
       !window.confirm(
-        `${s.partyName} açılış alacağı silinsin mi?${
+        `${s.partyName} ${label} silinsin mi?${
           s.paid > 0 ? " Tahsilatlar da silinir." : ""
         }`
       )
@@ -189,9 +202,12 @@ export default function AlacaklarPage() {
       return;
     }
     setBusy(true);
-    const res = await fetch(`/api/receivables/opening/${s.id}`, {
-      method: "DELETE",
-    });
+    const res = await fetch(
+      s.isOpening
+        ? `/api/receivables/opening/${s.id}`
+        : `/api/sales/${s.id}`,
+      { method: "DELETE" }
+    );
     const json = await readJsonBody(res);
     setBusy(false);
     if (!res.ok) {
@@ -201,7 +217,7 @@ export default function AlacaklarPage() {
     }
     if (editingId === s.id) resetForm();
     setMsgError(false);
-    setMsg("Açılış alacağı silindi");
+    setMsg(s.isOpening ? "Açılış alacağı silindi" : "Satış silindi");
     load();
   }
 
@@ -244,11 +260,6 @@ export default function AlacaklarPage() {
     }
 
     const paid = Math.max(0, Number(paidAmount) || 0);
-    if (paid > amt + 0.0001) {
-      setMsgError(true);
-      setMsg("Tahsilat alacaktan büyük olamaz");
-      return;
-    }
     setBusy(true);
     const res = await fetch("/api/receivables/opening", {
       method: "POST",
@@ -305,12 +316,7 @@ export default function AlacaklarPage() {
         />
       </div>
 
-      <div className="mb-4 hidden print:block">
-        <h1 className="text-xl font-semibold">Smyrni — Alacaklar</h1>
-        <p className="mt-1 text-sm">
-          {new Date().toLocaleDateString("tr-TR")}
-        </p>
-      </div>
+      {data ? <ReceivablesPrint data={data} /> : null}
 
       {error ? (
         <p className="mb-3 text-sm text-red-700 print:hidden">{error}</p>
@@ -454,18 +460,28 @@ export default function AlacaklarPage() {
       </Panel>
 
       {data ? (
-        <div className="space-y-4">
+        <div className="space-y-4 print:hidden">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <SummaryCard label="Şube alacak" value={data.totals.storeOpen} />
+            <SummaryCard
+              label="Şube alacak"
+              value={data.totals.storeOpen}
+              tone={PRINT_TONES.store}
+            />
             <SummaryCard
               label="Toptan alacak"
               value={data.totals.wholesaleOpen}
+              tone={PRINT_TONES.wholesale}
             />
             <SummaryCard
               label="Toptan TEO alacak"
               value={data.totals.wholesaleTeoOpen}
+              tone={PRINT_TONES.teo}
             />
-            <SummaryCard label="Diğer" value={data.totals.otherOpen} />
+            <SummaryCard
+              label="Diğer"
+              value={data.totals.otherOpen}
+              tone={PRINT_TONES.other}
+            />
             <SummaryCard
               label="Toplam açık alacak"
               value={data.totals.combined}
@@ -543,26 +559,24 @@ export default function AlacaklarPage() {
                       {formatEur(s.remaining)}
                     </td>
                     <td className="py-2 print:hidden">
-                      {s.isOpening ? (
-                        <div className="flex flex-wrap gap-1">
-                          <button
-                            type="button"
-                            className={`${btnGhost} px-2 py-1 text-xs`}
-                            disabled={busy}
-                            onClick={() => startEdit(s)}
-                          >
-                            Düzenle
-                          </button>
-                          <button
-                            type="button"
-                            className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
-                            disabled={busy}
-                            onClick={() => removeOpening(s)}
-                          >
-                            Sil
-                          </button>
-                        </div>
-                      ) : null}
+                      <div className="flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          className={`${btnGhost} px-2 py-1 text-xs`}
+                          disabled={busy}
+                          onClick={() => startEdit(s)}
+                        >
+                          Düzenle
+                        </button>
+                        <button
+                          type="button"
+                          className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                          disabled={busy}
+                          onClick={() => removeRow(s)}
+                        >
+                          Sil
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -577,33 +591,30 @@ export default function AlacaklarPage() {
             </table>
           </Panel>
 
-          {data.customerBalances.length ? (
+          {(data.credits ?? []).length ? (
             <Panel className="overflow-x-auto print:border print:p-2">
-              <h3 className="mb-2 text-sm font-medium">
-                Müşteri bakiyeleri
-              </h3>
+              <h3 className="mb-2 text-sm font-medium">Müşteri avansı</h3>
+              <p className="mb-2 text-xs text-(--muted)">
+                Fazla tahsilat. Borç yoksa burada durur, sonraki sevkiyata düşer.
+              </p>
               <table className="w-full text-left text-sm">
                 <thead className="text-(--muted)">
                   <tr>
                     <th className="pb-2 font-medium">Müşteri</th>
                     <th className="pb-2 font-medium">Tür</th>
-                    <th className="pb-2 font-medium">Toplam</th>
-                    <th className="pb-2 font-medium">Tahsil</th>
-                    <th className="pb-2 font-medium">Kalan</th>
+                    <th className="pb-2 font-medium">Avans</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {data.customerBalances.map((c) => (
+                  {(data.credits ?? []).map((c) => (
                     <tr
                       key={`${c.partyTypeLabel}-${c.partyName}`}
                       className="border-t border-(--line)"
                     >
                       <td className="py-2">{c.partyName}</td>
                       <td className="py-2">{c.partyTypeLabel}</td>
-                      <td className="py-2">{formatEur(c.total)}</td>
-                      <td className="py-2">{formatEur(c.paid)}</td>
                       <td className="py-2 font-medium">
-                        {formatEur(c.remaining)}
+                        {formatEur(c.saleCredit)}
                       </td>
                     </tr>
                   ))}
@@ -611,8 +622,194 @@ export default function AlacaklarPage() {
               </table>
             </Panel>
           ) : null}
+
+          {PRINT_GROUPS.map((group) => {
+            const rows = data.customerBalances.filter(
+              (c) => printGroupKey(c.partyType) === group.key
+            );
+            if (!rows.length) return null;
+            const total = rows.reduce((s, r) => s + r.remaining, 0);
+            return (
+              <Panel
+                key={group.key}
+                className="overflow-x-auto print:border print:p-2"
+              >
+                <ScreenBand
+                  title={group.label}
+                  total={total}
+                  tone={group.tone}
+                />
+                <table className="w-full text-left text-sm">
+                  <thead className="text-(--muted)">
+                    <tr>
+                      <th className="pb-2 font-medium">Müşteri</th>
+                      <th className="pb-2 font-medium">Toplam</th>
+                      <th className="pb-2 font-medium">Tahsil</th>
+                      <th className="pb-2 font-medium">Kalan</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((c) => (
+                      <tr
+                        key={`${c.partyType}-${c.partyName}`}
+                        className="border-t border-(--line)"
+                      >
+                        <td className="py-2">{c.partyName}</td>
+                        <td className="py-2">{formatEur(c.total)}</td>
+                        <td className="py-2">{formatEur(c.paid)}</td>
+                        <td className="py-2 font-medium">
+                          {formatEur(c.remaining)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Panel>
+            );
+          })}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+const PRINT_TONES = {
+  store: { bar: "#1f6b4a", soft: "#e7f3ec", ink: "#143d2b" },
+  wholesale: { bar: "#9a6412", soft: "#fbf3df", ink: "#5c3b08" },
+  teo: { bar: "#1d4e89", soft: "#e7f0f8", ink: "#163a66" },
+  other: { bar: "#6b3a4e", soft: "#f7eef2", ink: "#4a2433" },
+} as const;
+
+const PRINT_GROUPS = [
+  { key: "store", label: "Şube", tone: PRINT_TONES.store },
+  { key: "wholesale", label: "Toptan", tone: PRINT_TONES.wholesale },
+  { key: "wholesale_teo", label: "Toptan TEO", tone: PRINT_TONES.teo },
+  { key: "other", label: "Diğer", tone: PRINT_TONES.other },
+] as const;
+
+function printGroupKey(type: string) {
+  if (type === "store" || type === "wholesale" || type === "wholesale_teo") {
+    return type;
+  }
+  return "other";
+}
+
+function ReceivablesPrint({ data }: { data: Payload }) {
+  const chips = [
+    { label: "Şube", value: data.totals.storeOpen, tone: PRINT_TONES.store },
+    { label: "Toptan", value: data.totals.wholesaleOpen, tone: PRINT_TONES.wholesale },
+    {
+      label: "Toptan TEO",
+      value: data.totals.wholesaleTeoOpen,
+      tone: PRINT_TONES.teo,
+    },
+    { label: "Diğer", value: data.totals.otherOpen, tone: PRINT_TONES.other },
+  ];
+
+  return (
+    <div className="hidden print:block">
+      <div className="mb-3 flex items-end justify-between border-b-2 border-[#1d4e89] pb-2">
+        <div>
+          <p className="text-[10px] font-medium tracking-[0.14em] text-[#1d4e89]">
+            SMYRNI
+          </p>
+          <h1 className="text-lg leading-tight font-semibold">Alacaklar</h1>
+          <p className="text-xs text-[#5a6a60]">
+            Güncel açık alacak · {new Date().toLocaleDateString("tr-TR")}
+          </p>
+        </div>
+        <div className="text-right">
+          <p className="text-[10px] tracking-wide text-[#5a6a60]">
+            ALACAKLAR TOPLAMI
+          </p>
+          <p className="text-lg font-semibold text-[#1d4e89]">
+            {formatEur(data.totals.combined)}
+          </p>
+        </div>
+      </div>
+
+      <div className="mb-4 grid grid-cols-4 gap-2">
+        {chips.map((chip) => (
+          <div
+            key={chip.label}
+            className="rounded-md px-2 py-1.5"
+            style={{ background: chip.tone.soft, color: chip.tone.ink }}
+          >
+            <div
+              className="mb-0.5 h-1 w-8 rounded-full"
+              style={{ background: chip.tone.bar }}
+            />
+            <p className="text-[10px]">{chip.label}</p>
+            <p className="text-sm font-semibold">{formatEur(chip.value)}</p>
+          </div>
+        ))}
+      </div>
+
+      {PRINT_GROUPS.map((group) => {
+        const rows = data.customerBalances.filter(
+          (c) => printGroupKey(c.partyType) === group.key
+        );
+        if (!rows.length) return null;
+        const total = rows.reduce((s, r) => s + r.remaining, 0);
+        return (
+          <section key={group.key} className="mt-4 break-inside-avoid">
+            <div
+              className="mb-1 flex items-center justify-between rounded-sm px-2 py-1 text-[12px] text-white"
+              style={{ background: group.tone.bar }}
+            >
+              <span className="font-semibold tracking-wide">{group.label}</span>
+              <span className="font-semibold">{formatEur(total)}</span>
+            </div>
+            <table className="w-full text-left text-[12px]">
+              <thead>
+                <tr style={{ background: group.tone.soft, color: group.tone.ink }}>
+                  <th className="px-2 py-1 font-medium">Müşteri</th>
+                  <th className="px-2 py-1 text-right font-medium">Toplam</th>
+                  <th className="px-2 py-1 text-right font-medium">Tahsil</th>
+                  <th className="px-2 py-1 text-right font-medium">Kalan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr
+                    key={r.partyName}
+                    style={{
+                      background: i % 2 === 1 ? group.tone.soft : "white",
+                    }}
+                  >
+                    <td className="px-2 py-1 font-medium">{r.partyName}</td>
+                    <td className="px-2 py-1 text-right">{formatEur(r.total)}</td>
+                    <td className="px-2 py-1 text-right">{formatEur(r.paid)}</td>
+                    <td className="px-2 py-1 text-right font-medium">
+                      {formatEur(r.remaining)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function ScreenBand({
+  title,
+  total,
+  tone,
+}: {
+  title: string;
+  total: number;
+  tone: { bar: string; soft: string; ink: string };
+}) {
+  return (
+    <div
+      className="mb-3 flex items-center justify-between rounded-md px-3 py-2 text-sm text-white"
+      style={{ background: tone.bar }}
+    >
+      <h3 className="font-semibold tracking-wide">{title}</h3>
+      <span className="font-semibold">{formatEur(total)}</span>
     </div>
   );
 }
@@ -621,16 +818,33 @@ function SummaryCard({
   label,
   value,
   emphasize,
+  tone,
 }: {
   label: string;
   value: number;
   emphasize?: boolean;
+  tone?: { bar: string; soft: string; ink: string };
 }) {
   return (
     <div
-      className={`rounded-lg border border-(--line) px-3 py-3 ${emphasize ? "bg-(--accent-soft)" : "bg-(--panel)"}`}
+      className={`rounded-lg border px-3 py-3 ${tone || emphasize ? "" : "border-(--line) bg-(--panel)"}`}
+      style={
+        tone
+          ? { background: tone.soft, color: tone.ink, borderColor: tone.soft }
+          : emphasize
+            ? { background: "#1d4e89", color: "white", borderColor: "#1d4e89" }
+            : undefined
+      }
     >
-      <div className="text-xs text-(--muted)">{label}</div>
+      {tone ? (
+        <div
+          className="mb-2 h-1 w-8 rounded-full"
+          style={{ background: tone.bar }}
+        />
+      ) : null}
+      <div className={`text-xs ${tone || emphasize ? "" : "text-(--muted)"}`}>
+        {label}
+      </div>
       <div className="mt-1 text-lg font-medium">{formatEur(value)}</div>
     </div>
   );

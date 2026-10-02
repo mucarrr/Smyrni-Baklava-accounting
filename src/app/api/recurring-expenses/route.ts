@@ -4,6 +4,7 @@ import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { RecurringExpense } from "@/lib/models/RecurringExpense";
 import { EXPENSE_METHODS } from "@/lib/models/Payment";
+import { Party } from "@/lib/models/Party";
 
 const NO_RECURRING = new Set(["elektrik", "su", "doğalgaz", "maaş"]);
 
@@ -21,10 +22,42 @@ export async function GET() {
   if (error) return error;
 
   await connectDb();
-  const items = await RecurringExpense.find({ active: true })
-    .sort({ category: 1, createdAt: 1 })
-    .lean();
-  return NextResponse.json(items);
+  const [items, staff] = await Promise.all([
+    RecurringExpense.find({ active: true })
+      .sort({ category: 1, createdAt: 1 })
+      .lean(),
+    Party.find({
+      type: "staff",
+      active: true,
+      salaryAmount: { $gt: 0 },
+    })
+      .sort({ name: 1 })
+      .lean(),
+  ]);
+
+  const templates = items.map((t) => ({
+    ...t,
+    source: "template" as const,
+  }));
+  const salaries = staff.map((p) => ({
+    _id: `salary:${String(p._id)}`,
+    category: (p.name || "").trim() || "personel",
+    description:
+      (p.salaryCredit ?? 0) > 0.0001
+        ? `personel maaşı · avans ${(p.salaryCredit ?? 0).toFixed(2)} EUR sonraki maaştan düşecek`
+        : "personel maaşı",
+    amountNet: p.salaryAmount ?? 0,
+    salaryCredit: p.salaryCredit ?? 0,
+    vatRate: 0,
+    method: "bank",
+    active: true,
+    source: "salary" as const,
+  }));
+
+  const rows = [...templates, ...salaries].sort((a, b) =>
+    a.category.localeCompare(b.category, "tr")
+  );
+  return NextResponse.json(rows);
 }
 
 export async function POST(req: Request) {

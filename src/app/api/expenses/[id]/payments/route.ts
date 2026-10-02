@@ -43,11 +43,27 @@ export async function POST(
     const total = grossFromNet(expense.amountNet ?? 0, expense.vatRate ?? 0);
     const amount = roundMoney(parsed.data.amount);
     const remaining = roundMoney(total - (expense.paidAmount ?? 0));
-    if (amount > remaining + 0.0001) {
+    const salaryKey = String(expense.recurringKey || "");
+    const linkedPartyId = salaryKey.startsWith("salary:")
+      ? salaryKey.slice("salary:".length)
+      : expense.partyId
+        ? String(expense.partyId)
+        : "";
+    const staffParty = linkedPartyId
+      ? await Party.findById(linkedPartyId).select("type").lean()
+      : null;
+    const isSalary = staffParty?.type === "staff";
+    if (!isSalary && amount > remaining + 0.0001) {
       throw new Error(
         `Kalan borçtan fazla ödenemez (kalan: ${remaining.toFixed(2)} EUR)`
       );
     }
+    if (isSalary && remaining <= 0.0001) {
+      throw new Error("Bu maaş borcu kapalı");
+    }
+
+    const applied = roundMoney(Math.min(amount, Math.max(remaining, 0)));
+    const excess = roundMoney(amount - applied);
 
     const date = toUtcNoon(parsed.data.date);
     const payment = await Payment.create({
@@ -59,18 +75,36 @@ export async function POST(
       expenseId: expense._id,
       note:
         parsed.data.note?.trim() ||
-        `Gider ödemesi · ${expense.category}`,
+        (excess > 0.0001
+          ? `Gider ödemesi · ${expense.category} · avans ${excess.toFixed(2)} EUR`
+          : `Gider ödemesi · ${expense.category}`),
     });
 
-    expense.paidAmount = roundMoney((expense.paidAmount ?? 0) + amount);
+    expense.paidAmount = roundMoney((expense.paidAmount ?? 0) + applied);
     await expense.save();
+
+    let salaryCredit = 0;
+    if (excess > 0.0001) {
+      const party = await Party.findByIdAndUpdate(
+        linkedPartyId,
+        { $inc: { salaryCredit: excess } },
+        { new: true }
+      );
+      if (!party) {
+        await Payment.deleteOne({ _id: payment._id });
+        expense.paidAmount = roundMoney((expense.paidAmount ?? 0) - applied);
+        await expense.save();
+        throw new Error("Personel bulunamadı");
+      }
+      salaryCredit = roundMoney(party.salaryCredit ?? 0);
+    }
 
     const populated = await Expense.findById(expense._id)
       .populate("partyId", "name")
       .lean();
 
     return NextResponse.json(
-      { payment, expense: populated },
+      { payment, expense: populated, excess, salaryCredit },
       { status: 201 }
     );
   } catch (e) {

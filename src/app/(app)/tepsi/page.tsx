@@ -18,10 +18,17 @@ import {
   toDateInputValue,
 } from "@/lib/utils";
 import { roundMoney, grossFromNet } from "@/lib/vat";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { useRegisterShare } from "@/components/share/ShareContext";
 import { readJsonBody, jsonErrorMessage } from "@/lib/http";
 
-type Party = { _id: string; name: string; type?: string };
+type Party = {
+  _id: string;
+  name: string;
+  type?: string;
+  code?: string;
+  saleCredit?: number;
+};
 type Product = {
   _id: string;
   name: string;
@@ -46,7 +53,7 @@ type Sale = {
   isOpening?: boolean;
   note?: string;
   lines?: SaleLine[];
-  partyId?: { _id?: string; name: string; type?: string } | string;
+  partyId?: { _id?: string; name: string; type?: string; code?: string } | string;
   lastPayment?: {
     date: string;
     amount: number;
@@ -203,6 +210,15 @@ export default function TepsiPage() {
     [openSales, paySaleId]
   );
 
+  const selectedPayAfm = useMemo(() => {
+    if (!selectedPay) return "";
+    if (selectedPay.partyId && typeof selectedPay.partyId === "object") {
+      return (selectedPay.partyId.code || "").trim();
+    }
+    const id = salePartyId(selectedPay);
+    return (parties.find((p) => p._id === id)?.code || "").trim();
+  }, [selectedPay, parties]);
+
   async function load() {
     const [partiesRes, productsRes, salesRes] = await Promise.all([
       fetch("/api/parties?type=store,wholesale,wholesale_teo").then((r) =>
@@ -220,6 +236,18 @@ export default function TepsiPage() {
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    if (!sales.length) return;
+    const id = new URLSearchParams(window.location.search).get("duzenle");
+    if (!id) return;
+    const sale = sales.find((s) => s._id === id);
+    if (!sale) return;
+    startEdit(sale);
+    window.history.replaceState(null, "", "/tepsi");
+    // satış listesi gelince bir kez aç
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sales]);
 
   useEffect(() => {
     if (!partyId) {
@@ -498,9 +526,13 @@ export default function TepsiPage() {
         lines: payloadLines,
       }),
     });
-    const data = await readJsonBody<{ error?: string; totalRevenue?: number }>(
-      res
-    );
+    const data = await readJsonBody<{
+      error?: string;
+      totalRevenue?: number;
+      creditApplied?: number;
+      appliedToOtherDebts?: number;
+      creditAdded?: number;
+    }>(res);
     setBusy(false);
     if (!res.ok) {
       setMsgError(true);
@@ -508,8 +540,22 @@ export default function TepsiPage() {
       return;
     }
     setMsgError(false);
+    const extra: string[] = [];
+    if ((data?.creditApplied ?? 0) > 0.0001) {
+      extra.push(`avans düşüldü ${formatEur(data?.creditApplied ?? 0)}`);
+    }
+    if ((data?.appliedToOtherDebts ?? 0) > 0.0001) {
+      extra.push(
+        `${formatEur(data?.appliedToOtherDebts ?? 0)} diğer borca yazıldı`
+      );
+    }
+    if ((data?.creditAdded ?? 0) > 0.0001) {
+      extra.push(
+        `${formatEur(data?.creditAdded ?? 0)} sonraki siparişe avans kaldı`
+      );
+    }
     setMsg(
-      `Kaydedildi — ${payloadLines.length} ürün · ${invoiced ? "brüt" : "faturasız"} ${formatEur(data?.totalRevenue ?? 0)}`
+      `Kaydedildi — ${payloadLines.length} ürün · ${invoiced ? "brüt" : "faturasız"} ${formatEur(data?.totalRevenue ?? 0)}${extra.length ? ` · ${extra.join(" · ")}` : ""}`
     );
     setPartyPrices((prev) => {
       const next = { ...prev };
@@ -535,13 +581,6 @@ export default function TepsiPage() {
       setMsg("Tahsilat tutarı zorunlu");
       return;
     }
-    if (amount > selectedPay.remaining + 0.0001) {
-      setMsgError(true);
-      setMsg(
-        `Kalan alacaktan fazla olamaz (${formatEur(selectedPay.remaining)})`
-      );
-      return;
-    }
     setPayBusy(true);
     const res = await fetch(`/api/sales/${paySaleId}/payments`, {
       method: "POST",
@@ -552,7 +591,12 @@ export default function TepsiPage() {
         method: payMethod,
       }),
     });
-    const data = await readJsonBody<{ error?: string; sale?: Sale }>(res);
+    const data = await readJsonBody<{
+      error?: string;
+      sale?: Sale;
+      appliedToOtherDebts?: number;
+      creditAdded?: number;
+    }>(res);
     setPayBusy(false);
     if (!res.ok) {
       setMsgError(true);
@@ -560,7 +604,22 @@ export default function TepsiPage() {
       return;
     }
     setMsgError(false);
-    setMsg("Tahsilat kaydedildi");
+    const payExtra: string[] = [];
+    if ((data?.appliedToOtherDebts ?? 0) > 0.0001) {
+      payExtra.push(
+        `${formatEur(data?.appliedToOtherDebts ?? 0)} diğer borca yazıldı`
+      );
+    }
+    if ((data?.creditAdded ?? 0) > 0.0001) {
+      payExtra.push(
+        `${formatEur(data?.creditAdded ?? 0)} sonraki siparişe avans kaldı`
+      );
+    }
+    setMsg(
+      payExtra.length
+        ? `Tahsilat kaydedildi · ${payExtra.join(" · ")}`
+        : "Tahsilat kaydedildi"
+    );
     setPayAmount("");
     const updated = data?.sale;
     if (
@@ -768,6 +827,16 @@ export default function TepsiPage() {
                   </optgroup>
                 ) : null}
               </select>
+              {(parties.find((p) => p._id === partyId)?.saleCredit ?? 0) >
+              0.0001 ? (
+                <p className="mt-1 text-xs text-(--muted)">
+                  Avans{" "}
+                  {formatEur(
+                    parties.find((p) => p._id === partyId)?.saleCredit ?? 0
+                  )}{" "}
+                  bu sevkiyata düşer.
+                </p>
+              ) : null}
             </Field>
           </div>
 
@@ -789,25 +858,22 @@ export default function TepsiPage() {
                 className="grid gap-2 md:grid-cols-[1fr_6rem_8rem_auto] md:items-end"
               >
                 <Field label={idx === 0 ? "Ürün" : " "}>
-                  <select
-                    className={inputClass}
+                  <SearchableSelect
+                    required={idx === 0}
+                    placeholder="Harf yaz, ürün süzülür"
                     value={line.productId}
-                    onChange={(e) => {
-                      const id = e.target.value;
+                    onChange={(id) => {
                       updateLine(idx, {
                         productId: id,
                         unitPrice: id ? priceForProduct(id) : "",
                       });
                     }}
-                    required={idx === 0}
-                  >
-                    <option value="">Seç</option>
-                    {products.map((p) => (
-                      <option key={p._id} value={p._id}>
-                        {p.name} ({p.unit})
-                      </option>
-                    ))}
-                  </select>
+                    options={products.map((p) => ({
+                      value: p._id,
+                      label: `${p.name} (${p.unit})`,
+                      keywords: `${p.name} ${p.unit}`,
+                    }))}
+                  />
                 </Field>
                 <Field label={idx === 0 ? "Miktar" : " "}>
                   <input
@@ -996,7 +1062,7 @@ export default function TepsiPage() {
         <h3 className="mb-3 font-medium">Tahsilat</h3>
         <form
           onSubmit={submitPayment}
-          className="grid gap-3 md:grid-cols-2 lg:grid-cols-4"
+          className="grid gap-3 md:grid-cols-2 lg:grid-cols-5"
         >
           <Field label="Satış (açık alacak)">
             <select
@@ -1026,10 +1092,13 @@ export default function TepsiPage() {
               required
             />
           </Field>
+          <Field label="AFM">
+            <input className={inputClass} value={selectedPayAfm} readOnly />
+          </Field>
           <Field
             label={
               selectedPay
-                ? `Tutar (kalan ${formatEur(selectedPay.remaining)})`
+                ? `Tutar (kalan ${formatEur(selectedPay.remaining)}, fazlası borca / sonraki siparişe)`
                 : "Tutar"
             }
           >
@@ -1038,7 +1107,6 @@ export default function TepsiPage() {
               type="number"
               step="any"
               min="0"
-              max={selectedPay?.remaining || undefined}
               value={payAmount}
               onChange={(e) => setPayAmount(e.target.value)}
               required
@@ -1054,7 +1122,7 @@ export default function TepsiPage() {
               <option value="bank">Banka</option>
             </select>
           </Field>
-          <div className="lg:col-span-4">
+          <div className="lg:col-span-5">
             <button className={btnPrimary} type="submit" disabled={payBusy}>
               {payBusy ? "Kaydediliyor…" : "Tahsilatı kaydet"}
             </button>

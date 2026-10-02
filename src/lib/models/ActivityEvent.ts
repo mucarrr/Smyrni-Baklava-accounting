@@ -1,11 +1,11 @@
 import { Schema, models, model } from "mongoose";
 
-/** Silinen (ve ileride diğer) işlemlerin son hareketler izi */
+/** Silinen ve düzeltilen işlemlerin son hareketler izi */
 const ActivityEventSchema = new Schema(
   {
     action: {
       type: String,
-      enum: ["delete"],
+      enum: ["delete", "update"],
       default: "delete",
       index: true,
     },

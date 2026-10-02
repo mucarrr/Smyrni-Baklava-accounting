@@ -7,7 +7,8 @@ import { Purchase } from "@/lib/models/Purchase";
 import { Expense, Payment } from "@/lib/models/Payment";
 import { Party, isDebtPartyType } from "@/lib/models/Party";
 import { roundMoney } from "@/lib/vat";
-import { logDeletion } from "@/lib/activity-log";
+import { logDeletion, logUpdate } from "@/lib/activity-log";
+import { formatEur } from "@/lib/utils";
 
 const schema = z.object({
   source: z.enum(["purchase", "expense"]),
@@ -151,6 +152,7 @@ export async function PATCH(
         purchase.invoiceNo = data.invoiceNo.trim() || "AÇILIŞ";
       }
 
+      const prevGross = roundMoney(purchase.totalGross ?? 0);
       const splitPreview = resolveSplit(data, purchase.paidAmount ?? 0);
       const paidCheck = splitPreview
         ? roundMoney(splitPreview.paidCash + splitPreview.paidBank)
@@ -188,6 +190,20 @@ export async function PATCH(
       }
 
       await purchase.save();
+      const nextGross = roundMoney(purchase.totalGross ?? 0);
+      if (nextGross !== prevGross) {
+        const party = await Party.findById(purchase.partyId)
+          .select("name")
+          .lean();
+        await logUpdate({
+          entityKind: "purchase",
+          title: party?.name || "Açılış borcu",
+          detail: `${formatEur(prevGross)} → ${formatEur(nextGross)}`,
+          amount: nextGross,
+          href: "/borclar",
+          entityDate: purchase.date,
+        });
+      }
       return NextResponse.json(purchase);
     }
 
@@ -221,6 +237,7 @@ export async function PATCH(
       expense.category = "maaş";
     }
 
+    const prevNet = roundMoney(expense.amountNet ?? 0);
     const splitPreview = resolveSplit(data, expense.paidAmount ?? 0);
     const paidCheck = splitPreview
       ? roundMoney(splitPreview.paidCash + splitPreview.paidBank)
@@ -259,6 +276,20 @@ export async function PATCH(
     }
 
     await expense.save();
+    const nextNet = roundMoney(expense.amountNet ?? 0);
+    if (nextNet !== prevNet) {
+      const party = expense.partyId
+        ? await Party.findById(expense.partyId).select("name").lean()
+        : null;
+      await logUpdate({
+        entityKind: "expense",
+        title: party?.name || expense.category || "Açılış gider",
+        detail: `${formatEur(prevNet)} → ${formatEur(nextNet)}`,
+        amount: nextNet,
+        href: "/borclar",
+        entityDate: expense.date,
+      });
+    }
     return NextResponse.json(expense);
   } catch (e) {
     return NextResponse.json(

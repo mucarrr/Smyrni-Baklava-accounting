@@ -7,6 +7,7 @@ import { Sale } from "@/lib/models/Sale";
 import { Party, isReceivablePartyType } from "@/lib/models/Party";
 import { Payment } from "@/lib/models/Payment";
 import { roundMoney } from "@/lib/vat";
+import { settleCustomerExcess } from "@/lib/customer-credit";
 import { logDeletion } from "@/lib/activity-log";
 
 const schema = z.object({
@@ -77,18 +78,6 @@ export async function PATCH(
 
     if (data.amount !== undefined) {
       const amount = roundMoney(data.amount);
-      const paidCheck =
-        data.paidAmount !== undefined
-          ? roundMoney(data.paidAmount)
-          : roundMoney(sale.paidAmount ?? 0);
-      if (paidCheck > amount + 0.0001) {
-        return NextResponse.json(
-          {
-            error: `Tahsilat (${paidCheck} EUR) yeni tutardan büyük olamaz`,
-          },
-          { status: 400 }
-        );
-      }
       sale.totalRevenue = amount;
       sale.totalNet = amount;
       sale.totalCogs = 0;
@@ -108,21 +97,28 @@ export async function PATCH(
           ? roundMoney(data.paidAmount)
           : roundMoney(sale.paidAmount ?? 0);
 
-      if (newPaid > total + 0.0001) {
-        return NextResponse.json(
-          { error: "Tahsilat tutarı alacaktan büyük olamaz" },
-          { status: 400 }
-        );
-      }
-
       const payments = await Payment.find({
         saleId: id,
         direction: "receive",
       }).sort({ date: 1, createdAt: 1 });
+      const oldCash = roundMoney(
+        payments.reduce((s, p) => s + (p.amount ?? 0), 0)
+      );
+      const oldExcess = roundMoney(
+        Math.max(0, oldCash - roundMoney(sale.paidAmount ?? 0))
+      );
+      const booked = roundMoney(Math.min(newPaid, total));
+      const newExcess = roundMoney(Math.max(0, newPaid - booked));
 
       if (newPaid <= 0.0001) {
         await Payment.deleteMany({ saleId: id, direction: "receive" });
         sale.paidAmount = 0;
+        if (oldExcess > 0.0001) {
+          await Party.updateOne(
+            { _id: sale.partyId, saleCredit: { $gte: oldExcess - 0.0001 } },
+            { $inc: { saleCredit: -oldExcess } }
+          );
+        }
       } else {
         const method = data.paymentMethod ?? payments[0]?.method ?? "cash";
         const payDate = data.paymentDate
@@ -141,7 +137,7 @@ export async function PATCH(
           });
         } else {
           const first = payments[0];
-          first.amount = newPaid;
+          first.amount = newPaid > 0 ? newPaid : first.amount;
           first.method = method;
           first.date = payDate;
           first.partyId = sale.partyId;
@@ -152,13 +148,31 @@ export async function PATCH(
             await Payment.deleteMany({ _id: { $in: extraIds } });
           }
         }
-        sale.paidAmount = newPaid;
+        sale.paidAmount = booked;
+        const delta = roundMoney(newExcess - oldExcess);
+        const partyId = String(sale.partyId);
+        if (delta > 0.0001) {
+          await settleCustomerExcess(partyId, delta, String(sale._id));
+        } else if (delta < -0.0001) {
+          await Party.updateOne(
+            { _id: partyId, saleCredit: { $gte: -delta - 0.0001 } },
+            { $inc: { saleCredit: delta } }
+          );
+        }
       }
     } else if (data.partyId) {
       await Payment.updateMany(
         { saleId: id, direction: "receive" },
         { $set: { partyId: sale.partyId } }
       );
+    }
+
+    const overNow = roundMoney(
+      (sale.paidAmount ?? 0) - (sale.totalRevenue ?? 0)
+    );
+    if (!touchPayment && overNow > 0.0001) {
+      sale.paidAmount = roundMoney(sale.totalRevenue ?? 0);
+      await settleCustomerExcess(String(sale.partyId), overNow, String(sale._id));
     }
 
     await sale.save();

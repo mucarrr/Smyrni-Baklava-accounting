@@ -169,7 +169,21 @@ export async function GET() {
         : `Brüt ${formatPlain(r.total)} · tahsil ${formatPlain(r.paid)}`,
     }));
 
+    const creditRows = await Party.find({
+      active: true,
+      saleCredit: { $gt: 0.0001 },
+      type: { $in: ["store", "wholesale", "wholesale_teo", "person"] },
+    })
+      .select("name type saleCredit")
+      .sort({ name: 1 })
+      .lean();
+
     return NextResponse.json({
+      credits: creditRows.map((p) => ({
+        partyName: p.name,
+        partyTypeLabel: TYPE_LABEL[p.type] ?? p.type,
+        saleCredit: roundMoney(p.saleCredit ?? 0),
+      })),
       totals: {
         storeOpen,
         wholesaleOpen,

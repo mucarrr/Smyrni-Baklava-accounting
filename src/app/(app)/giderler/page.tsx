@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/primitives";
 import {
   formatEur,
+  upperTr,
   formatDateTr,
   todayInputValue,
   dateInputToIso,
@@ -67,7 +68,18 @@ type ExpenseRow = {
   method: string;
   paidAmount?: number;
   isOpening?: boolean;
+  recurringKey?: string;
+  partyId?: string | { _id?: string; name?: string; type?: string };
 };
+
+function isStaffSalary(row: {
+  recurringKey?: string;
+  partyId?: ExpenseRow["partyId"];
+}) {
+  if ((row.recurringKey || "").startsWith("salary:")) return true;
+  const party = row.partyId;
+  return Boolean(party && typeof party === "object" && party.type === "staff");
+}
 
 type RecurringRow = {
   _id: string;
@@ -76,6 +88,9 @@ type RecurringRow = {
   amountNet: number;
   vatRate: number;
   method: string;
+  dayOfMonth?: number;
+  source?: "template" | "salary";
+  salaryCredit?: number;
 };
 
 export default function GiderlerPage() {
@@ -103,6 +118,8 @@ export default function GiderlerPage() {
   });
   const [busyId, setBusyId] = useState<string | null>(null);
   const [templates, setTemplates] = useState<RecurringRow[]>([]);
+  const [editingTplId, setEditingTplId] = useState<string | null>(null);
+  const [tplAmount, setTplAmount] = useState("");
 
   const [payExpenseId, setPayExpenseId] = useState("");
   const [payDate, setPayDate] = useState(todayInputValue());
@@ -131,6 +148,7 @@ export default function GiderlerPage() {
       if (e.category && !PRESET.has(e.category)) extra.add(e.category);
     }
     for (const t of templates) {
+      if (t.source === "salary") continue;
       if (t.category && !PRESET.has(t.category)) extra.add(t.category);
     }
     return [...CATEGORIES, ...Array.from(extra).sort((a, b) => a.localeCompare(b, "tr"))];
@@ -200,7 +218,10 @@ export default function GiderlerPage() {
           const remaining = roundMoney(total - paid);
           return { ...e, total, paid, remaining };
         })
-        .filter((e) => e.remaining > 0.0001),
+        .filter((e) => e.remaining > 0.0001)
+        .filter(
+          (e) => e.isOpening || toDateInputValue(e.date) <= todayInputValue()
+        ),
     [items]
   );
 
@@ -242,9 +263,11 @@ export default function GiderlerPage() {
         monthlyRecurring: wantRecurring,
       }),
     });
-    const data = await readJsonBody<{ error?: string; expense?: ExpenseRow }>(
-      res
-    );
+    const data = await readJsonBody<{
+      error?: string;
+      expense?: ExpenseRow;
+      deferredUntilDue?: boolean;
+    }>(res);
     if (!res.ok) {
       setMsgError(true);
       setMsg(jsonErrorMessage(data, "Kaydedilemedi"));
@@ -260,9 +283,11 @@ export default function GiderlerPage() {
     setMonthlyRecurring(false);
     setMsgError(false);
     setMsg(
-      wantRecurring
-        ? "Gider kaydedildi — sonraki aylarda otomatik eklenecek"
-        : "Gider kaydedildi"
+      data?.deferredUntilDue
+        ? "Şablon kaydedildi — açık borç seçilen günde eklenecek"
+        : wantRecurring
+          ? "Gider kaydedildi — sonraki aylarda otomatik eklenecek"
+          : "Gider kaydedildi"
     );
     load();
     loadTemplates();
@@ -348,6 +373,30 @@ export default function GiderlerPage() {
     if (editingId === row._id) setEditingId(null);
     setMsgError(false);
     setMsg(row.isOpening ? "Açılış borcu silindi" : "Gider silindi");
+    load();
+  }
+
+  async function saveTemplateAmount(t: RecurringRow) {
+    const net = Number(tplAmount);
+    if (!(net > 0) || Number.isNaN(net)) {
+      setMsgError(true);
+      setMsg("Tutar zorunlu");
+      return;
+    }
+    const res = await fetch(`/api/recurring-expenses/${t._id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ amountNet: net }),
+    });
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg("Tutar güncellenemedi");
+      return;
+    }
+    setEditingTplId(null);
+    setMsgError(false);
+    setMsg("Aylık tutar güncellendi. Ödenmemiş kayıtlar da bu tutara çekildi.");
+    loadTemplates();
     load();
   }
 
@@ -438,7 +487,8 @@ export default function GiderlerPage() {
       setMsg("Ödeme tutarı zorunlu");
       return;
     }
-    if (amount > selectedPay.remaining + 0.0001) {
+    const isSalary = isStaffSalary(selectedPay);
+    if (!isSalary && amount > selectedPay.remaining + 0.0001) {
       setMsgError(true);
       setMsg(
         `Kalan borçtan fazla olamaz (${formatEur(selectedPay.remaining)})`
@@ -455,9 +505,11 @@ export default function GiderlerPage() {
         method: payMethod,
       }),
     });
-    const data = await readJsonBody<{ error?: string; expense?: ExpenseRow }>(
-      res
-    );
+    const data = await readJsonBody<{
+      error?: string;
+      expense?: ExpenseRow;
+      excess?: number;
+    }>(res);
     setPayBusy(false);
     if (!res.ok) {
       setMsgError(true);
@@ -465,7 +517,12 @@ export default function GiderlerPage() {
       return;
     }
     setMsgError(false);
-    setMsg("Ödeme kaydedildi");
+    const excess = roundMoney(data?.excess ?? 0);
+    setMsg(
+      excess > 0.0001
+        ? `Ödeme kaydedildi. ${formatEur(excess)} sonraki ayın maaşından düşecek.`
+        : "Ödeme kaydedildi"
+    );
     setPayAmount("");
     setPayDate(todayInputValue());
     setPayMethod("bank");
@@ -525,7 +582,7 @@ export default function GiderlerPage() {
                 .filter((c) => c.toLowerCase() !== "maaş")
                 .map((c) => (
                   <option key={c} value={c}>
-                    {c}
+                    {upperTr(c)}
                   </option>
                 ))}
               <option value={NEW_CATEGORY}>+ Yeni kategori…</option>
@@ -536,7 +593,7 @@ export default function GiderlerPage() {
               <input
                 className={inputClass}
                 value={openCustomCategory}
-                onChange={(e) => setOpenCustomCategory(e.target.value)}
+                onChange={(e) => setOpenCustomCategory(upperTr(e.target.value))}
                 placeholder="örn. reklam"
                 required
               />
@@ -624,7 +681,7 @@ export default function GiderlerPage() {
             >
               {categoryOptions.map((c) => (
                 <option key={c} value={c}>
-                  {c}
+                  {upperTr(c)}
                 </option>
               ))}
               <option value={NEW_CATEGORY}>+ Yeni kategori…</option>
@@ -636,8 +693,9 @@ export default function GiderlerPage() {
                 className={inputClass}
                 value={customCategory}
                 onChange={(e) => {
-                  setCustomCategory(e.target.value);
-                  if (!canRecurringCategory(e.target.value)) {
+                  const next = upperTr(e.target.value);
+                  setCustomCategory(next);
+                  if (!canRecurringCategory(next)) {
                     setMonthlyRecurring(false);
                   }
                 }}
@@ -710,8 +768,8 @@ export default function GiderlerPage() {
               <span className="font-medium">Her ay otomatik eklensin</span>
               <span className="mt-0.5 block text-(--muted)">
                 {canRecurring
-                  ? "Bu tutar sonraki aylarda otomatik gider olarak yazılır (sayfa açılınca)."
-                  : "Elektrik, su, doğalgaz ve maaş için bu seçenek yok — değişkenler elle; maaş cari personelden."}
+                  ? "Seçtiğin gün her ay yazılır. Açık borç o günden önce eklenmez. Ay daha kısaysa ayın son günü."
+                  : "Elektrik, su ve doğalgaz elle girilir. Personel maaşı cari kaydından, her isim ayrı satır olarak eklenir."}
               </span>
             </span>
           </label>
@@ -759,7 +817,7 @@ export default function GiderlerPage() {
                 <option value="">Seç</option>
                 {openExpenses.map((e) => (
                   <option key={e._id} value={e._id}>
-                    {formatDateTr(e.date)} · {e.category}
+                    {formatDateTr(e.date)} · {upperTr(e.category)}
                     {e.description ? ` · ${e.description}` : ""} · kalan{" "}
                     {formatEur(e.remaining)}
                   </option>
@@ -778,7 +836,9 @@ export default function GiderlerPage() {
             <Field
               label={
                 selectedPay
-                  ? `Tutar (kalan ${formatEur(selectedPay.remaining)})`
+                  ? isStaffSalary(selectedPay)
+                    ? `Tutar (kalan ${formatEur(selectedPay.remaining)}, fazlası sonraki maaşa)`
+                    : `Tutar (kalan ${formatEur(selectedPay.remaining)})`
                   : "Tutar"
               }
             >
@@ -787,7 +847,11 @@ export default function GiderlerPage() {
                 type="number"
                 step="any"
                 min="0"
-                max={selectedPay?.remaining || undefined}
+                max={
+                  selectedPay && !isStaffSalary(selectedPay)
+                    ? selectedPay.remaining
+                    : undefined
+                }
                 value={payAmount}
                 onChange={(e) => setPayAmount(e.target.value)}
                 required
@@ -820,13 +884,18 @@ export default function GiderlerPage() {
 
       {templates.length ? (
         <Panel className="mb-4 overflow-x-auto">
-          <h3 className="mb-2 text-sm font-medium">
+          <h3 className="mb-1 text-sm font-medium">
             Aylık otomatik eklenen sabitler
           </h3>
+          <p className="mb-2 text-xs text-(--muted)">
+            Gün, gider girerken seçilen tarih. Açık borç o günde eklenir.
+            Personel maaşı ayın son günü; kasaya ödeme kaydedilince düşer.
+          </p>
           <table className="w-full text-left text-sm">
             <thead className="text-(--muted)">
               <tr>
                 <th className="pb-2 font-medium">Kategori</th>
+                <th className="pb-2 font-medium">Gün</th>
                 <th className="pb-2 font-medium">Açıklama</th>
                 <th className="pb-2 font-medium">Net</th>
                 <th className="pb-2 font-medium">KDV</th>
@@ -836,18 +905,71 @@ export default function GiderlerPage() {
             <tbody>
               {templates.map((t) => (
                 <tr key={t._id} className="border-t border-(--line)">
-                  <td className="py-2">{t.category}</td>
+                  <td className="py-2">{upperTr(t.category)}</td>
+                  <td className="py-2">
+                    {t.source === "salary"
+                      ? "son gün"
+                      : t.dayOfMonth
+                        ? String(t.dayOfMonth)
+                        : "1"}
+                  </td>
                   <td className="py-2">{t.description || "—"}</td>
-                  <td className="py-2">{formatEur(t.amountNet)}</td>
+                  <td className="py-2">
+                    {editingTplId === t._id ? (
+                      <input
+                        className={`${inputClass} w-28`}
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={tplAmount}
+                        onChange={(e) => setTplAmount(e.target.value)}
+                      />
+                    ) : (
+                      formatEur(t.amountNet)
+                    )}
+                  </td>
                   <td className="py-2">%{Math.round(t.vatRate * 100)}</td>
                   <td className="py-2">
-                    <button
-                      type="button"
-                      className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
-                      onClick={() => removeTemplate(t)}
-                    >
-                      Durdur
-                    </button>
+                    {t.source === "salary" ? (
+                      <span className="text-xs text-(--muted)">Cari</span>
+                    ) : editingTplId === t._id ? (
+                      <div className="flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          className={`${btnPrimary} px-2 py-1 text-xs`}
+                          onClick={() => saveTemplateAmount(t)}
+                        >
+                          Kaydet
+                        </button>
+                        <button
+                          type="button"
+                          className={`${btnGhost} px-2 py-1 text-xs`}
+                          onClick={() => setEditingTplId(null)}
+                        >
+                          İptal
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          className={`${btnGhost} px-2 py-1 text-xs`}
+                          onClick={() => {
+                            setEditingTplId(t._id);
+                            setTplAmount(String(t.amountNet));
+                          }}
+                        >
+                          Düzenle
+                        </button>
+                        <button
+                          type="button"
+                          className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                          onClick={() => removeTemplate(t)}
+                        >
+                          Durdur
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -920,7 +1042,7 @@ export default function GiderlerPage() {
                         >
                           {categoryOptions.map((c) => (
                             <option key={c} value={c}>
-                              {c}
+                              {upperTr(c)}
                             </option>
                           ))}
                           <option value={NEW_CATEGORY}>+ Yeni kategori…</option>
@@ -932,7 +1054,7 @@ export default function GiderlerPage() {
                             onChange={(e) =>
                               setEditDraft((d) => ({
                                 ...d,
-                                customCategory: e.target.value,
+                                customCategory: upperTr(e.target.value),
                               }))
                             }
                             placeholder="Kategori adı"
@@ -941,7 +1063,7 @@ export default function GiderlerPage() {
                       </div>
                     ) : (
                       <>
-                        {row.category}
+                        {upperTr(row.category)}
                         {row.isOpening ? (
                           <span className="ml-1 text-xs text-(--muted)">
                             (açılış)
