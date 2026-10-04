@@ -164,6 +164,26 @@ export default function TepsiPage() {
     () => parties.filter((p) => p.type === "wholesale_teo"),
     [parties]
   );
+  const partyOptions = useMemo(
+    () => [
+      ...stores.map((s) => ({
+        value: s._id,
+        label: s.name,
+        keywords: `şube ${s.name}`,
+      })),
+      ...wholesales.map((s) => ({
+        value: s._id,
+        label: s.name,
+        keywords: `toptan ${s.name}`,
+      })),
+      ...wholesaleTeos.map((s) => ({
+        value: s._id,
+        label: s.name,
+        keywords: `toptan teo ${s.name}`,
+      })),
+    ],
+    [stores, wholesales, wholesaleTeos]
+  );
 
   const draftTotal = useMemo(() => {
     let net = 0;
@@ -203,6 +223,25 @@ export default function TepsiPage() {
         })
         .filter((s) => s.remaining > 0.0001),
     [sales]
+  );
+
+  const openSaleOptions = useMemo(
+    () =>
+      openSales.map((s) => {
+        const name = salePartyName(s);
+        const afm =
+          s.partyId && typeof s.partyId === "object"
+            ? (s.partyId.code || "").trim()
+            : "";
+        return {
+          value: s._id,
+          label: `${formatDateTr(s.date)} · ${name} · kalan ${formatEur(s.remaining)}`,
+          keywords: [name, afm, s.isOpening ? "açılış" : ""]
+            .filter(Boolean)
+            .join(" "),
+        };
+      }),
+    [openSales]
   );
 
   const selectedPay = useMemo(
@@ -679,41 +718,13 @@ export default function TepsiPage() {
                 />
               </Field>
               <Field label="Şube / toptan">
-                <select
-                  className={inputClass}
-                  value={partyId}
-                  onChange={(e) => setPartyId(e.target.value)}
+                <SearchableSelect
                   required
-                >
-                  <option value="">Seç</option>
-                  {stores.length > 0 ? (
-                    <optgroup label="Şubeler">
-                      {stores.map((s) => (
-                        <option key={s._id} value={s._id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : null}
-                  {wholesales.length > 0 ? (
-                    <optgroup label="Toptan müşteriler">
-                      {wholesales.map((s) => (
-                        <option key={s._id} value={s._id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : null}
-                  {wholesaleTeos.length > 0 ? (
-                    <optgroup label="Toptan TEO">
-                      {wholesaleTeos.map((s) => (
-                        <option key={s._id} value={s._id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : null}
-                </select>
+                  placeholder="Harf yaz, müşteri süzülür"
+                  value={partyId}
+                  onChange={setPartyId}
+                  options={partyOptions}
+                />
               </Field>
             </div>
             <div className="grid gap-3 md:grid-cols-2">
@@ -792,41 +803,13 @@ export default function TepsiPage() {
               />
             </Field>
             <Field label="Şube / toptan">
-              <select
-                className={inputClass}
-                value={partyId}
-                onChange={(e) => setPartyId(e.target.value)}
+              <SearchableSelect
                 required
-              >
-                <option value="">Seç</option>
-                {stores.length > 0 ? (
-                  <optgroup label="Şubeler">
-                    {stores.map((s) => (
-                      <option key={s._id} value={s._id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ) : null}
-                {wholesales.length > 0 ? (
-                  <optgroup label="Toptan müşteriler">
-                    {wholesales.map((s) => (
-                      <option key={s._id} value={s._id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ) : null}
-                {wholesaleTeos.length > 0 ? (
-                  <optgroup label="Toptan TEO">
-                    {wholesaleTeos.map((s) => (
-                      <option key={s._id} value={s._id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ) : null}
-              </select>
+                placeholder="Harf yaz, müşteri süzülür"
+                value={partyId}
+                onChange={setPartyId}
+                options={partyOptions}
+              />
               {(parties.find((p) => p._id === partyId)?.saleCredit ?? 0) >
               0.0001 ? (
                 <p className="mt-1 text-xs text-(--muted)">
@@ -1065,23 +1048,16 @@ export default function TepsiPage() {
           className="grid gap-3 md:grid-cols-2 lg:grid-cols-5"
         >
           <Field label="Satış (açık alacak)">
-            <select
-              className={inputClass}
+            <SearchableSelect
               value={paySaleId}
-              onChange={(e) => {
-                setPaySaleId(e.target.value);
-                const s = openSales.find((x) => x._id === e.target.value);
+              onChange={(id) => {
+                setPaySaleId(id);
+                const s = openSales.find((x) => x._id === id);
                 if (s) setPayAmount(String(s.remaining));
               }}
-            >
-              <option value="">Seç</option>
-              {openSales.map((s) => (
-                <option key={s._id} value={s._id}>
-                  {formatDateTr(s.date)} · {salePartyName(s)} · kalan{" "}
-                  {formatEur(s.remaining)}
-                </option>
-              ))}
-            </select>
+              options={openSaleOptions}
+              placeholder="Harf yaz, açık alacak süzülür"
+            />
           </Field>
           <Field label="Tahsilat tarihi">
             <input

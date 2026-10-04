@@ -10,7 +10,8 @@ import { Party } from "@/lib/models/Party";
 import { Product } from "@/lib/models/Product";
 import { buildSaleLines, rememberPartyPrices } from "@/lib/sales";
 import { roundMoney } from "@/lib/vat";
-import { logDeletion } from "@/lib/activity-log";
+import { formatEur } from "@/lib/utils";
+import { logDeletion, logUpdate } from "@/lib/activity-log";
 import { settleCustomerExcess } from "@/lib/customer-credit";
 
 const lineSchema = z.object({
@@ -66,6 +67,7 @@ export async function PATCH(
     }
 
     const data = parsed.data;
+    const prevRevenue = roundMoney(sale.totalRevenue ?? 0);
     if (data.partyId) sale.partyId = data.partyId as unknown as typeof sale.partyId;
     if (data.date) sale.date = toUtcNoon(data.date);
     if (data.note !== undefined) sale.note = data.note;
@@ -129,6 +131,24 @@ export async function PATCH(
       .populate("partyId", "name type")
       .populate("lines.productId", "name unit")
       .lean();
+    const nextRevenue = roundMoney(sale.totalRevenue ?? 0);
+    const partyName =
+      populated?.partyId &&
+      typeof populated.partyId === "object" &&
+      "name" in populated.partyId
+        ? String((populated.partyId as { name?: string }).name ?? "Satış")
+        : "Satış";
+    await logUpdate({
+      entityKind: "sale",
+      title: partyName,
+      detail:
+        Math.abs(prevRevenue - nextRevenue) > 0.009
+          ? `${formatEur(prevRevenue)} → ${formatEur(nextRevenue)}`
+          : "satış satırı",
+      amount: nextRevenue,
+      href: "/tepsi",
+      entityDate: sale.date,
+    });
     return NextResponse.json(populated);
   } catch (e) {
     return NextResponse.json(

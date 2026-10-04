@@ -3,6 +3,10 @@ import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { updateOpeningMovement } from "@/lib/stock";
+import { StockMovement } from "@/lib/models/StockMovement";
+import { Material } from "@/lib/models/Material";
+import { formatEur, formatQty } from "@/lib/utils";
+import { logUpdate } from "@/lib/activity-log";
 
 const patchSchema = z.object({
   date: z.string().min(1),
@@ -28,6 +32,7 @@ export async function PATCH(
 
   try {
     await connectDb();
+    const before = await StockMovement.findById(id).lean();
     const { date, expiryDate, ...rest } = parsed.data;
     const movement = await updateOpeningMovement(id, {
       ...rest,
@@ -42,6 +47,19 @@ export async function PATCH(
                   : `${expiryDate}T12:00:00.000Z`
               )
             : undefined,
+    });
+    const material = before
+      ? await Material.findById(before.materialId).select("name unit").lean()
+      : null;
+    const unit = material?.unit || "";
+    await logUpdate({
+      entityKind: "stock",
+      title: material?.name || "Stok",
+      detail: before
+        ? `${formatQty(before.qty, unit)} → ${formatQty(movement.qty, unit)} · ${formatEur(before.unitPrice ?? 0)} → ${formatEur(movement.unitPrice ?? 0)}`
+        : "stok satırı",
+      href: "/stok",
+      entityDate: movement.date,
     });
     return NextResponse.json(movement);
   } catch (e) {

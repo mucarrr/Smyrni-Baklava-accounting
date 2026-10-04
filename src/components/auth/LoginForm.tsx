@@ -28,7 +28,7 @@ export function LoginForm() {
       setError(
         code === "rate_limited"
           ? "Çok fazla başarısız deneme. 15 dakika sonra tekrar dene."
-          : "E-posta veya şifre hatalı"
+          : "Kullanıcı adı veya şifre hatalı"
       );
       return;
     }
@@ -43,10 +43,10 @@ export function LoginForm() {
         Symrni imalathane muhasebe
       </p>
       <form onSubmit={onSubmit} className="mt-6 space-y-4">
-        <Field label="E-posta">
+        <Field label="E-posta veya kullanıcı adı">
           <input
             className={inputClass}
-            type="email"
+            type="text"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required

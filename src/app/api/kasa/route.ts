@@ -133,7 +133,7 @@ export async function GET(req: Request) {
             ? "Açılış bakiyesi (banka)"
             : "Açılış bakiyesi (nakit)";
       } else if (expense) {
-        note = `Gider · ${expense.category ?? ""}${expense.description ? ` · ${expense.description}` : ""}`;
+        note = `Gider · ${expense.category ?? ""}`;
       } else if (purchase) {
         note = `Alım ödemesi${purchase ? ` · ${purchase}` : ""}`;
       } else if (direction === "receive") {
@@ -141,6 +141,16 @@ export async function GET(req: Request) {
       } else {
         note = "Ödeme";
       }
+    }
+    const expenseDesc = (expense?.description || "").trim();
+    if (
+      expenseDesc &&
+      !note
+        .toLocaleLowerCase("tr-TR")
+        .split("·")
+        .some((part) => part.trim() === expenseDesc.toLocaleLowerCase("tr-TR"))
+    ) {
+      note = note ? `${note} · ${expenseDesc}` : expenseDesc;
     }
     if (party) note = `${note} · ${party}`;
 

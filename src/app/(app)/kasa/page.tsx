@@ -304,9 +304,19 @@ export default function KasaPage() {
         />
       </div>
 
-      <div className="mb-4 hidden print:block">
-        <h1 className="text-xl font-semibold">Smyrni — Kasa</h1>
-        <p className="mt-1 text-sm capitalize">{data?.label}</p>
+      <div className="mb-3 hidden items-end justify-between border-b-2 border-[#1d4e89] pb-2 print:flex">
+        <div>
+          <p className="text-[10px] font-medium tracking-[0.14em] text-[#1d4e89]">
+            SMYRNI
+          </p>
+          <h1 className="text-lg leading-tight font-semibold">Kasa</h1>
+          <p className="text-xs text-[#5a6a60] capitalize">{data?.label}</p>
+        </div>
+        {data ? (
+          <p className="text-sm font-semibold text-[#1f6b4a]">
+            Kapanış {formatEur(data.totals.kapanis ?? data.totals.net)}
+          </p>
+        ) : null}
       </div>
 
       {msg ? (
@@ -450,56 +460,84 @@ export default function KasaPage() {
             <Summary
               label="Ay başı — nakit"
               value={data.totals.baslangicNakit ?? 0}
+              tone="gold"
             />
             <Summary
               label="Ay başı — banka"
               value={data.totals.baslangicBanka ?? 0}
+              tone="gold"
             />
             <Summary
               label="Kapanış — nakit"
               value={data.totals.kapanisNakit ?? 0}
-              emphasize
+              tone="total"
             />
             <Summary
               label="Kapanış — banka"
               value={data.totals.kapanisBanka ?? 0}
-              emphasize
+              tone="total"
             />
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Summary label="Gelir — nakit" value={data.totals.gelirNakit} />
-            <Summary label="Gelir — banka" value={data.totals.gelirBanka} />
-            <Summary label="Gider — nakit" value={data.totals.giderNakit} />
-            <Summary label="Gider — banka" value={data.totals.giderBanka} />
+            <Summary
+              label="Gelir — nakit"
+              value={data.totals.gelirNakit}
+              tone="green"
+            />
+            <Summary
+              label="Gelir — banka"
+              value={data.totals.gelirBanka}
+              tone="green"
+            />
+            <Summary
+              label="Gider — nakit"
+              value={data.totals.giderNakit}
+              tone="rose"
+            />
+            <Summary
+              label="Gider — banka"
+              value={data.totals.giderBanka}
+              tone="rose"
+            />
           </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Summary label="Net nakit (ay)" value={data.totals.netNakit} />
-            <Summary label="Net banka (ay)" value={data.totals.netBanka} />
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Summary
               label="Kapanış toplam"
               value={data.totals.kapanis ?? data.totals.net}
-              emphasize
+              tone="total"
             />
           </div>
 
           <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 text-sm font-medium capitalize">
+            <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-2 text-sm font-semibold text-white capitalize">
               Hareketler — {data.label}
             </h3>
             <table className="w-full min-w-180 text-left text-sm">
-              <thead className="text-(--muted)">
+              <thead>
                 <tr>
-                  <th className="pb-2 font-medium">Tarih</th>
-                  <th className="pb-2 font-medium">Açıklama</th>
-                  <th className="pb-2 font-medium">Gelir nakit</th>
-                  <th className="pb-2 font-medium">Gelir banka</th>
-                  <th className="pb-2 font-medium">Gider nakit</th>
-                  <th className="pb-2 font-medium">Gider banka</th>
-                  <th className="pb-2 font-medium print:hidden w-36" />
+                  <th className="bg-[#e7f0f8] px-2 py-1.5 font-medium text-[#163a66]">
+                    Tarih
+                  </th>
+                  <th className="bg-[#e7f0f8] px-2 py-1.5 font-medium text-[#163a66]">
+                    Açıklama
+                  </th>
+                  <th className="bg-[#e7f3ec] px-2 py-1.5 font-medium text-[#143d2b]">
+                    Gelir nakit
+                  </th>
+                  <th className="bg-[#e7f3ec] px-2 py-1.5 font-medium text-[#143d2b]">
+                    Gelir banka
+                  </th>
+                  <th className="bg-[#f7eef2] px-2 py-1.5 font-medium text-[#6b3a4e]">
+                    Gider nakit
+                  </th>
+                  <th className="bg-[#f7eef2] px-2 py-1.5 font-medium text-[#6b3a4e]">
+                    Gider banka
+                  </th>
+                  <th className="w-36 bg-[#e7f0f8] px-2 py-1.5 print:hidden" />
                 </tr>
               </thead>
               <tbody>
-                {data.rows.map((r) =>
+                {data.rows.map((r, i) =>
                   editingId === r.id ? (
                     <tr key={r.id} className="border-t border-(--line)">
                       <td className="py-2" colSpan={7}>
@@ -572,7 +610,10 @@ export default function KasaPage() {
                       </td>
                     </tr>
                   ) : (
-                    <tr key={r.id} className="border-t border-(--line)">
+                    <tr
+                      key={r.id}
+                      className={`border-t border-(--line) ${i % 2 === 1 ? "bg-[#f4f8fb]" : ""}`}
+                    >
                       <td className="py-2 whitespace-nowrap">
                         {formatDateTr(r.date)}
                       </td>
@@ -584,24 +625,32 @@ export default function KasaPage() {
                           </span>
                         ) : null}
                       </td>
-                      <td className="py-2">
+                      <td
+                        className={`py-2 ${!r.isOpening && r.gelirNakit ? "font-medium text-[#1f6b4a]" : ""}`}
+                      >
                         {r.isOpening && r.method === "cash"
                           ? formatEur(r.amount)
                           : r.gelirNakit
                             ? formatEur(r.gelirNakit)
                             : "—"}
                       </td>
-                      <td className="py-2">
+                      <td
+                        className={`py-2 ${!r.isOpening && r.gelirBanka ? "font-medium text-[#1f6b4a]" : ""}`}
+                      >
                         {r.isOpening && r.method === "bank"
                           ? formatEur(r.amount)
                           : r.gelirBanka
                             ? formatEur(r.gelirBanka)
                             : "—"}
                       </td>
-                      <td className="py-2">
+                      <td
+                        className={`py-2 ${r.giderNakit ? "font-medium text-[#6b3a4e]" : ""}`}
+                      >
                         {r.giderNakit ? formatEur(r.giderNakit) : "—"}
                       </td>
-                      <td className="py-2">
+                      <td
+                        className={`py-2 ${r.giderBanka ? "font-medium text-[#6b3a4e]" : ""}`}
+                      >
                         {r.giderBanka ? formatEur(r.giderBanka) : "—"}
                       </td>
                       <td className="py-2 print:hidden">
@@ -648,7 +697,7 @@ export default function KasaPage() {
               </tbody>
               {data.rows.length ? (
                 <tfoot>
-                  <tr className="border-t border-(--line) font-medium">
+                  <tr className="border-t border-(--line) bg-[#1f6b4a] font-medium text-white">
                     <td className="py-2" colSpan={2}>
                       Dönem gelir / gider
                     </td>
@@ -676,20 +725,38 @@ export default function KasaPage() {
   );
 }
 
+const CARD_TONE = {
+  gold: { bar: "#9a6412", soft: "#fbf3df", ink: "#5c3b08" },
+  green: { bar: "#1f6b4a", soft: "#e7f3ec", ink: "#143d2b" },
+  blue: { bar: "#1d4e89", soft: "#e7f0f8", ink: "#163a66" },
+  rose: { bar: "#6b3a4e", soft: "#f7eef2", ink: "#6b3a4e" },
+  total: { bar: "#143d2b", soft: "#1f6b4a", ink: "#ffffff" },
+} as const;
+
 function Summary({
   label,
   value,
-  emphasize,
+  tone,
 }: {
   label: string;
   value: number;
-  emphasize?: boolean;
+  tone: keyof typeof CARD_TONE;
 }) {
+  const colors = CARD_TONE[tone];
   return (
     <div
-      className={`rounded-lg border border-(--line) px-3 py-3 ${emphasize ? "bg-(--accent-soft)" : "bg-(--panel)"}`}
+      className="rounded-lg border px-3 py-3"
+      style={{
+        background: colors.soft,
+        color: colors.ink,
+        borderColor: colors.soft,
+      }}
     >
-      <div className="text-xs text-(--muted)">{label}</div>
+      <div
+        className="mb-2 h-1 w-8 rounded-full"
+        style={{ background: colors.bar }}
+      />
+      <div className="text-xs">{label}</div>
       <div className="mt-1 text-lg font-medium">{formatEur(value)}</div>
     </div>
   );

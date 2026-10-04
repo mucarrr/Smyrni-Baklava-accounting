@@ -8,6 +8,7 @@ import {
   MATERIAL_UNITS,
   normalizeMaterialCategory,
 } from "@/lib/models/Material";
+import { logUpdate } from "@/lib/activity-log";
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
@@ -40,6 +41,10 @@ export async function PATCH(
   }
 
   await connectDb();
+  const before = await Material.findById(id).lean();
+  if (!before) {
+    return NextResponse.json({ error: "Hammadde bulunamadı" }, { status: 404 });
+  }
   const data = { ...parsed.data };
   if (data.category !== undefined) {
     data.category = normalizeMaterialCategory(data.category);
@@ -50,6 +55,19 @@ export async function PATCH(
   if (!item) {
     return NextResponse.json({ error: "Hammadde bulunamadı" }, { status: 404 });
   }
+  const bits: string[] = [];
+  if (data.name !== undefined && data.name !== before.name) {
+    bits.push(`${before.name} → ${data.name}`);
+  }
+  if (data.code !== undefined && (data.code || "") !== (before.code || "")) {
+    bits.push(`kod ${before.code || "—"} → ${data.code || "—"}`);
+  }
+  await logUpdate({
+    entityKind: "stock",
+    title: item.name,
+    detail: bits.join(" · ") || "hammadde",
+    href: "/stok",
+  });
   return NextResponse.json({
     ...item,
     category: normalizeMaterialCategory(item.category),

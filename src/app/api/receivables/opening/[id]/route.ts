@@ -8,7 +8,8 @@ import { Party, isReceivablePartyType } from "@/lib/models/Party";
 import { Payment } from "@/lib/models/Payment";
 import { roundMoney } from "@/lib/vat";
 import { settleCustomerExcess } from "@/lib/customer-credit";
-import { logDeletion } from "@/lib/activity-log";
+import { formatEur } from "@/lib/utils";
+import { logDeletion, logUpdate } from "@/lib/activity-log";
 
 const schema = z.object({
   partyId: z.string().min(1).optional(),
@@ -56,6 +57,7 @@ export async function PATCH(
     }
 
     const data = parsed.data;
+    const prevTotal = roundMoney(sale.totalRevenue ?? 0);
 
     if (data.partyId) {
       const party = await Party.findById(data.partyId).lean();
@@ -176,6 +178,19 @@ export async function PATCH(
     }
 
     await sale.save();
+    const nextTotal = roundMoney(sale.totalRevenue ?? 0);
+    const party = await Party.findById(sale.partyId).select("name").lean();
+    await logUpdate({
+      entityKind: "sale",
+      title: party?.name || "Açılış alacağı",
+      detail:
+        Math.abs(prevTotal - nextTotal) > 0.009
+          ? `${formatEur(prevTotal)} → ${formatEur(nextTotal)}`
+          : "açılış alacağı",
+      amount: nextTotal,
+      href: "/alacaklar",
+      entityDate: sale.date,
+    });
     return NextResponse.json(sale);
   } catch (e) {
     return NextResponse.json(

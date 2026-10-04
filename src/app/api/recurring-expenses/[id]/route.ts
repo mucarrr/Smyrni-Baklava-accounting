@@ -7,7 +7,8 @@ import {
   RECURRING_FIXED_CATEGORIES,
 } from "@/lib/models/RecurringExpense";
 import { Expense, EXPENSE_METHODS } from "@/lib/models/Payment";
-import { logDeletion } from "@/lib/activity-log";
+import { formatEur } from "@/lib/utils";
+import { logDeletion, logUpdate } from "@/lib/activity-log";
 
 const updateSchema = z.object({
   category: z.enum(RECURRING_FIXED_CATEGORIES).optional(),
@@ -34,6 +35,10 @@ export async function PATCH(
   }
 
   await connectDb();
+  const before = await RecurringExpense.findById(id).lean();
+  if (!before) {
+    return NextResponse.json({ error: "Şablon bulunamadı" }, { status: 404 });
+  }
   const item = await RecurringExpense.findByIdAndUpdate(id, parsed.data, {
     new: true,
   }).lean();
@@ -50,6 +55,18 @@ export async function PATCH(
       { $set: { amountNet: parsed.data.amountNet } }
     );
   }
+  const prevAmt = before.amountNet ?? 0;
+  const nextAmt = item.amountNet ?? 0;
+  await logUpdate({
+    entityKind: "expense",
+    title: item.category || "Sabit gider",
+    detail:
+      Math.abs(prevAmt - nextAmt) > 0.009
+        ? `${formatEur(prevAmt)} → ${formatEur(nextAmt)}`
+        : item.description || "şablon",
+    amount: nextAmt,
+    href: "/giderler",
+  });
   return NextResponse.json(item);
 }
 

@@ -7,6 +7,7 @@ import { Sale } from "@/lib/models/Sale";
 import { Purchase } from "@/lib/models/Purchase";
 import { Expense, Payment } from "@/lib/models/Payment";
 import { StockMovement } from "@/lib/models/StockMovement";
+import { auth } from "@/lib/auth";
 import { applyRecurringForMonth } from "@/lib/expenses-recurring";
 import { PageHeader, Panel } from "@/components/ui/primitives";
 import {
@@ -79,10 +80,13 @@ export default async function DashboardPage() {
 
   try {
     await connectDb();
-    try {
-      await applyRecurringForMonth(month);
-    } catch {
-      /* şablon yoksa sorun değil */
+    const session = await auth();
+    if (session?.user?.role !== "viewer") {
+      try {
+        await applyRecurringForMonth(month);
+      } catch {
+        /* şablon yoksa sorun değil */
+      }
     }
 
     const [

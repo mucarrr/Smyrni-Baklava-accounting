@@ -8,7 +8,8 @@ import {
   PRODUCT_UNITS,
   normalizeProductCategory,
 } from "@/lib/models/Product";
-import { logDeletion } from "@/lib/activity-log";
+import { formatEur } from "@/lib/utils";
+import { logDeletion, logUpdate } from "@/lib/activity-log";
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
@@ -41,6 +42,8 @@ export async function PATCH(
   }
 
   const data = parsed.data;
+  const prevName = product.name;
+  const prevPrice = product.defaultSalePrice ?? 0;
   if (data.name !== undefined) product.name = data.name;
   if (data.category !== undefined) {
     product.category = normalizeProductCategory(data.category);
@@ -53,6 +56,20 @@ export async function PATCH(
   if (data.active !== undefined) product.active = data.active;
 
   await product.save();
+  const bits: string[] = [];
+  if (product.name !== prevName) bits.push(`${prevName} → ${product.name}`);
+  if (Math.abs((product.defaultSalePrice ?? 0) - prevPrice) > 0.009) {
+    bits.push(
+      `${formatEur(prevPrice)} → ${formatEur(product.defaultSalePrice ?? 0)}`
+    );
+  }
+  await logUpdate({
+    entityKind: "product",
+    title: product.name,
+    detail: bits.join(" · ") || "ürün",
+    amount: product.defaultSalePrice ?? null,
+    href: "/urunler",
+  });
   return NextResponse.json(product);
 }
 

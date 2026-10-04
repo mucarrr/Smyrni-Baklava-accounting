@@ -14,7 +14,8 @@ import {
   updateOpeningMovement,
 } from "@/lib/stock";
 import { roundMoney } from "@/lib/vat";
-import { logDeletion } from "@/lib/activity-log";
+import { formatEur } from "@/lib/utils";
+import { logDeletion, logUpdate } from "@/lib/activity-log";
 
 const lineSchema = z.object({
   materialId: z.string().min(1),
@@ -144,6 +145,7 @@ export async function PATCH(
     }
 
     const data = parsed.data;
+    const prevGross = roundMoney(purchase.totalGross ?? 0);
     const partyId = data.partyId ?? String(purchase.partyId);
     const party = await Party.findById(partyId).lean();
     if (!party) throw new Error("Tedarikçi bulunamadı");
@@ -295,6 +297,18 @@ export async function PATCH(
     }
 
     await purchase.save();
+    const nextGross = roundMoney(purchase.totalGross ?? 0);
+    await logUpdate({
+      entityKind: "purchase",
+      title: party.name || "Alım",
+      detail:
+        Math.abs(prevGross - nextGross) > 0.009
+          ? `${formatEur(prevGross)} → ${formatEur(nextGross)}`
+          : "alım satırı",
+      amount: nextGross,
+      href: "/alimlar",
+      entityDate: purchase.date,
+    });
     const populated = await Purchase.findById(purchase._id)
       .populate("partyId", "name")
       .populate("lines.materialId", "name unit code")

@@ -11,7 +11,23 @@ export const authConfig = {
       if (pathname.startsWith("/giris") || pathname.startsWith("/api/auth")) {
         return true;
       }
-      if (auth?.user) return true;
+      if (auth?.user) {
+        const role = auth.user.role;
+        const method = request.method.toUpperCase();
+        const write =
+          method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
+        if (
+          role === "viewer" &&
+          write &&
+          pathname.startsWith("/api/")
+        ) {
+          return Response.json(
+            { error: "Bu hesap yalnızca görüntüleyebilir" },
+            { status: 403 }
+          );
+        }
+        return true;
+      }
       // fetch API'leri HTML redirect yerine JSON 401 alsın
       if (pathname.startsWith("/api/")) {
         return Response.json({ error: "Yetkisiz" }, { status: 401 });

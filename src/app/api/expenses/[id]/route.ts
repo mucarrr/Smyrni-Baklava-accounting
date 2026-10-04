@@ -9,7 +9,8 @@ import {
   EXPENSE_METHODS,
 } from "@/lib/models/Payment";
 import { Party } from "@/lib/models/Party";
-import { logDeletion } from "@/lib/activity-log";
+import { formatEur } from "@/lib/utils";
+import { logDeletion, logUpdate } from "@/lib/activity-log";
 import { grossFromNet, roundMoney } from "@/lib/vat";
 
 const updateSchema = z.object({
@@ -51,6 +52,9 @@ export async function PATCH(
   }
 
   const data = parsed.data;
+  const prevGross = roundMoney(
+    grossFromNet(existing.amountNet ?? 0, existing.vatRate ?? 0)
+  );
   if (data.kind !== undefined) existing.kind = data.kind;
   if (data.category !== undefined) existing.category = data.category;
   if (data.description !== undefined) existing.description = data.description;
@@ -63,6 +67,20 @@ export async function PATCH(
   }
 
   await existing.save();
+  const nextGross = roundMoney(
+    grossFromNet(existing.amountNet ?? 0, existing.vatRate ?? 0)
+  );
+  await logUpdate({
+    entityKind: "expense",
+    title: existing.category || "Gider",
+    detail:
+      Math.abs(prevGross - nextGross) > 0.009
+        ? `${formatEur(prevGross)} → ${formatEur(nextGross)}`
+        : existing.description || "gider",
+    amount: nextGross,
+    href: "/giderler",
+    entityDate: existing.date,
+  });
   const populated = await Expense.findById(existing._id)
     .populate("partyId", "name")
     .lean();

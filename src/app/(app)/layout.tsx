@@ -10,5 +10,12 @@ export default async function AppLayout({
   const session = await auth();
   if (!session?.user) redirect("/giris");
 
-  return <AppShell userName={session.user.name}>{children}</AppShell>;
+  return (
+    <AppShell
+      userName={session.user.name}
+      readOnly={session.user.role === "viewer"}
+    >
+      {children}
+    </AppShell>
+  );
 }

@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { SignOutButton } from "@/components/auth/SignOutButton";
+import { ReadOnlyLock } from "@/components/auth/ReadOnlyLock";
 import { ShareProvider } from "@/components/share/ShareContext";
 import { HeaderShare } from "@/components/share/HeaderShare";
 import { cn } from "@/lib/utils";
@@ -27,9 +28,11 @@ const links = [
 export function AppShell({
   children,
   userName,
+  readOnly,
 }: {
   children: React.ReactNode;
   userName?: string | null;
+  readOnly?: boolean;
 }) {
   return (
     <ShareProvider>
@@ -68,6 +71,7 @@ export function AppShell({
           </nav>
         </header>
         <main className="mx-auto max-w-6xl px-4 py-6 print:max-w-none print:px-0 print:py-0">
+          {readOnly ? <ReadOnlyLock /> : null}
           {children}
         </main>
       </div>

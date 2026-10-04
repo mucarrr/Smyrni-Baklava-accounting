@@ -25,8 +25,22 @@ import {
   truncateShareText,
 } from "@/components/share/ShareContext";
 import { readJsonBody, jsonErrorMessage } from "@/lib/http";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 
-type Party = { _id: string; name: string; type?: string };
+type Party = {
+  _id: string;
+  name: string;
+  type?: string;
+  code?: string;
+  customerCode?: string;
+};
+
+const PARTY_KIND: Record<string, string> = {
+  store: "şube",
+  wholesale: "toptan",
+  wholesale_teo: "toptan teo",
+  person: "şahıs",
+};
 
 type Scope = "all" | "store" | "wholesale" | "wholesale_teo" | "person" | "one";
 
@@ -224,20 +238,15 @@ export default function HesapOzetiPage() {
       : null
   );
 
-  const stores = useMemo(
-    () => parties.filter((p) => p.type === "store"),
-    [parties]
-  );
-  const wholesales = useMemo(
-    () => parties.filter((p) => p.type === "wholesale"),
-    [parties]
-  );
-  const wholesaleTeos = useMemo(
-    () => parties.filter((p) => p.type === "wholesale_teo"),
-    [parties]
-  );
-  const persons = useMemo(
-    () => parties.filter((p) => p.type === "person"),
+  const partyOptions = useMemo(
+    () =>
+      parties.map((p) => ({
+        value: p._id,
+        label: p.name,
+        keywords: [PARTY_KIND[p.type ?? ""] ?? "", p.code, p.customerCode]
+          .filter(Boolean)
+          .join(" "),
+      })),
     [parties]
   );
 
@@ -352,6 +361,7 @@ export default function HesapOzetiPage() {
 
         <Panel className="mb-4">
           <form
+            data-view="1"
             onSubmit={loadStatement}
             className="grid gap-3 md:grid-cols-2 lg:grid-cols-6"
           >
@@ -374,50 +384,13 @@ export default function HesapOzetiPage() {
             </Field>
             {scope === "one" ? (
               <Field label="Müşteri">
-                <select
-                  className={inputClass}
+                <SearchableSelect
                   value={partyId}
-                  onChange={(e) => setPartyId(e.target.value)}
+                  onChange={setPartyId}
+                  options={partyOptions}
+                  placeholder="Harf yaz, müşteri süzülür"
                   required
-                >
-                  <option value="">Seç</option>
-                  {stores.length > 0 ? (
-                    <optgroup label="Şubeler">
-                      {stores.map((s) => (
-                        <option key={s._id} value={s._id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : null}
-                  {wholesales.length > 0 ? (
-                    <optgroup label="Toptan">
-                      {wholesales.map((s) => (
-                        <option key={s._id} value={s._id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : null}
-                  {wholesaleTeos.length > 0 ? (
-                    <optgroup label="Toptan TEO">
-                      {wholesaleTeos.map((s) => (
-                        <option key={s._id} value={s._id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : null}
-                  {persons.length > 0 ? (
-                    <optgroup label="Şahıs">
-                      {persons.map((s) => (
-                        <option key={s._id} value={s._id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : null}
-                </select>
+                />
               </Field>
             ) : null}
             <Field label="Başlangıç">
@@ -695,7 +668,7 @@ function StatementBlock({
         </p>
       ) : null}
 
-      <Panel className="overflow-x-auto print:border print:p-2">
+      <Panel className="overflow-x-auto print:hidden">
         <h3 className="mb-2 rounded-md bg-[#1f6b4a] px-3 py-2 text-sm font-semibold text-white">
           Günlük özet
         </h3>

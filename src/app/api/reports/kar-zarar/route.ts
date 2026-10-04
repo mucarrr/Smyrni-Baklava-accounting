@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 /** Aylık kar / zarar: gelir − hammadde − gider */
 export async function GET(req: Request) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
 
   const month = new URL(req.url).searchParams.get("month");
@@ -28,11 +28,12 @@ export async function GET(req: Request) {
   const end = new Date(Date.UTC(y, m, 1, 0, 0, 0, 0));
 
   await connectDb();
-  // Sabit gider / maaş satırlarını aya uygula (idempotent)
-  try {
-    await applyRecurringForMonth(month);
-  } catch {
-    /* şablon yoksa sorun değil */
+  if (session?.user?.role !== "viewer") {
+    try {
+      await applyRecurringForMonth(month);
+    } catch {
+      /* şablon yoksa sorun değil */
+    }
   }
 
   const [sales, expenses, consumes] = await Promise.all([

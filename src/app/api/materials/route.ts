@@ -19,19 +19,20 @@ const createSchema = z.object({
 });
 
 export async function GET() {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
 
   await connectDb();
+  const viewer = session?.user?.role === "viewer";
   const items = await Material.find({ active: true }).sort({ name: 1 });
   const out = [];
   for (const m of items) {
     const normalized = normalizeMaterialCategory(m.category);
-    if (m.category !== normalized) {
+    if (m.category !== normalized && !viewer) {
       m.category = normalized;
       await m.save();
     }
-    out.push(m.toObject());
+    out.push({ ...m.toObject(), category: normalized });
   }
   return NextResponse.json(out);
 }

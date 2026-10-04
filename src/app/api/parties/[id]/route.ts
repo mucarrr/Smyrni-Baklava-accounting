@@ -3,7 +3,8 @@ import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { Party, PARTY_TYPES } from "@/lib/models/Party";
-import { logDeletion } from "@/lib/activity-log";
+import { formatEur } from "@/lib/utils";
+import { logDeletion, logUpdate } from "@/lib/activity-log";
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
@@ -35,6 +36,8 @@ export async function PATCH(
   }
 
   const data = parsed.data;
+  const prevName = existing.name;
+  const prevSalary = existing.salaryAmount ?? 0;
   if (data.name !== undefined) existing.name = data.name;
   if (data.type !== undefined) existing.type = data.type;
   if (data.code !== undefined) existing.code = data.code;
@@ -52,6 +55,21 @@ export async function PATCH(
   }
 
   await existing.save();
+  const bits: string[] = [];
+  if (existing.name !== prevName) bits.push(`${prevName} → ${existing.name}`);
+  if (Math.abs((existing.salaryAmount ?? 0) - prevSalary) > 0.009) {
+    bits.push(
+      `maaş ${formatEur(prevSalary)} → ${formatEur(existing.salaryAmount ?? 0)}`
+    );
+  }
+  await logUpdate({
+    entityKind: "party",
+    title: existing.name,
+    detail: bits.join(" · ") || "cari",
+    amount:
+      existing.type === "staff" ? existing.salaryAmount ?? null : null,
+    href: "/cari",
+  });
   return NextResponse.json(existing);
 }
 

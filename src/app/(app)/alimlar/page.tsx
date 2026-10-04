@@ -16,7 +16,7 @@ import {
   formatDateTr,
   toDateInputValue,
 } from "@/lib/utils";
-import { grossFromNet, roundMoney, vatAmount } from "@/lib/vat";
+import { roundMoney, vatAmount } from "@/lib/vat";
 import { readJsonBody, jsonErrorMessage } from "@/lib/http";
 
 type Party = { _id: string; name: string; type: string; code?: string };
@@ -71,6 +71,39 @@ function lineMaterialId(line?: PurchaseLine): string {
   return line.materialId._id ? String(line.materialId._id) : "";
 }
 
+type DraftLine = {
+  materialId: string;
+  qty: string;
+  unitPriceNet: string;
+  vatRate: number;
+  expiryDate: string;
+};
+
+function emptyLine(): DraftLine {
+  return {
+    materialId: "",
+    qty: "",
+    unitPriceNet: "",
+    vatRate: 0.13,
+    expiryDate: "",
+  };
+}
+
+function draftFromPurchaseLine(line?: PurchaseLine): DraftLine {
+  const vat =
+    line?.vatRate === 0 || line?.vatRate === 0.13 || line?.vatRate === 0.24
+      ? line.vatRate
+      : 0.13;
+  return {
+    materialId: lineMaterialId(line),
+    qty: line?.qty != null ? String(line.qty) : "",
+    unitPriceNet:
+      line?.unitPriceNet != null ? String(line.unitPriceNet) : "",
+    vatRate: vat,
+    expiryDate: line?.expiryDate ? toDateInputValue(line.expiryDate) : "",
+  };
+}
+
 export default function AlimlarPage() {
   const [suppliers, setSuppliers] = useState<Party[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
@@ -78,10 +111,10 @@ export default function AlimlarPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingOpening, setEditingOpening] = useState(false);
   const [partyId, setPartyId] = useState("");
-  const [materialId, setMaterialId] = useState("");
-  const [qty, setQty] = useState("");
-  const [unitPriceNet, setUnitPriceNet] = useState("");
-  const [vatRate, setVatRate] = useState(0.13);
+  const [supplierPrices, setSupplierPrices] = useState<Record<string, number>>(
+    {}
+  );
+  const [lines, setLines] = useState<DraftLine[]>([emptyLine()]);
   const [invoiceNo, setInvoiceNo] = useState("");
   const [paidAmount, setPaidAmount] = useState("0");
   const [openingAmount, setOpeningAmount] = useState("");
@@ -90,7 +123,6 @@ export default function AlimlarPage() {
   const [paidBank, setPaidBank] = useState("");
   const [createPayMethod, setCreatePayMethod] = useState("bank");
   const [date, setDate] = useState(todayInputValue());
-  const [expiryDate, setExpiryDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [msgError, setMsgError] = useState(false);
@@ -116,25 +148,66 @@ export default function AlimlarPage() {
     load();
   }, []);
 
-  const preview = useMemo(() => {
-    const q = Number(qty);
-    const net = Number(unitPriceNet);
-    if (!(q > 0) || !(net >= 0) || Number.isNaN(q) || Number.isNaN(net)) {
-      return null;
+  useEffect(() => {
+    if (!partyId || editingId) {
+      if (!partyId) setSupplierPrices({});
+      return;
     }
-    const lineNet = roundMoney(q * net);
-    const lineVat = roundMoney(vatAmount(lineNet, vatRate));
+    let cancelled = false;
+    fetch(`/api/purchases/last-prices?partyId=${encodeURIComponent(partyId)}`)
+      .then((r) => readJsonBody(r))
+      .then((json) => {
+        if (cancelled) return;
+        const map =
+          json &&
+          typeof json === "object" &&
+          "prices" in json &&
+          json.prices &&
+          typeof json.prices === "object"
+            ? (json.prices as Record<string, number>)
+            : {};
+        setSupplierPrices(map);
+        setLines((rows) =>
+          rows.map((row) => {
+            if (!row.materialId || map[row.materialId] == null) return row;
+            return { ...row, unitPriceNet: String(map[row.materialId]) };
+          })
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setSupplierPrices({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [partyId, editingId]);
+
+  const preview = useMemo(() => {
+    let lineNet = 0;
+    let lineVat = 0;
+    let any = false;
+    for (const line of lines) {
+      const q = Number(line.qty);
+      const net = Number(line.unitPriceNet);
+      if (!(q > 0) || !(net >= 0) || Number.isNaN(q) || Number.isNaN(net)) {
+        continue;
+      }
+      any = true;
+      const n = roundMoney(q * net);
+      lineNet += n;
+      lineVat += roundMoney(vatAmount(n, line.vatRate));
+    }
+    if (!any) return null;
     const totalGross = roundMoney(lineNet + lineVat);
     const paid = Math.max(0, Number(paidAmount) || 0);
     return {
-      lineNet,
-      lineVat,
+      lineNet: roundMoney(lineNet),
+      lineVat: roundMoney(lineVat),
       totalGross,
       paid,
       remaining: roundMoney(totalGross - paid),
-      unitGross: grossFromNet(net, vatRate),
     };
-  }, [qty, unitPriceNet, vatRate, paidAmount]);
+  }, [lines, paidAmount]);
 
   const openPurchases = useMemo(
     () =>
@@ -195,10 +268,7 @@ export default function AlimlarPage() {
     setEditingId(null);
     setEditingOpening(false);
     setPartyId("");
-    setMaterialId("");
-    setQty("");
-    setUnitPriceNet("");
-    setVatRate(0.13);
+    setLines([emptyLine()]);
     setInvoiceNo("");
     setPaidAmount("0");
     setOpeningAmount("");
@@ -207,7 +277,6 @@ export default function AlimlarPage() {
     setPaidBank("");
     setCreatePayMethod("bank");
     setDate(todayInputValue());
-    setExpiryDate("");
   }
 
   function startEdit(p: PurchaseRow) {
@@ -235,29 +304,16 @@ export default function AlimlarPage() {
       setOpeningAmount(String(p.totalGross ?? 0));
       setOpeningNote(p.note || "");
       setInvoiceNo("");
-      setMaterialId("");
-      setQty("");
-      setUnitPriceNet("");
-      setExpiryDate("");
+      setLines([emptyLine()]);
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
 
     setEditingOpening(false);
-    const line = p.lines?.[0];
-    const mid = lineMaterialId(line);
     setInvoiceNo(p.invoiceNo || "");
-    setMaterialId(mid);
-    setQty(line?.qty != null ? String(line.qty) : "");
-    setUnitPriceNet(
-      line?.unitPriceNet != null ? String(line.unitPriceNet) : ""
+    setLines(
+      p.lines?.length ? p.lines.map((line) => draftFromPurchaseLine(line)) : [emptyLine()]
     );
-    setVatRate(
-      line?.vatRate === 0 || line?.vatRate === 0.13 || line?.vatRate === 0.24
-        ? line.vatRate
-        : 0.13
-    );
-    setExpiryDate(line?.expiryDate ? toDateInputValue(line.expiryDate) : "");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -373,42 +429,63 @@ export default function AlimlarPage() {
       return;
     }
 
-    if (!materialId) {
+    const filled = lines.filter(
+      (line) =>
+        line.materialId ||
+        line.qty.trim() ||
+        line.unitPriceNet.trim() ||
+        line.expiryDate.trim()
+    );
+    if (!filled.length) {
       setMsgError(true);
       setMsg("Hammadde seç");
       return;
     }
-    const q = Number(qty);
-    const net = Number(unitPriceNet);
-    if (!(q > 0) || Number.isNaN(q)) {
-      setMsgError(true);
-      setMsg("Miktar zorunlu");
-      return;
-    }
-    if (!(net >= 0) || Number.isNaN(net)) {
-      setMsgError(true);
-      setMsg("Birim fiyat zorunlu");
-      return;
-    }
-
-    const lines = [
-      {
-        materialId,
+    const payloadLines = [];
+    for (const line of filled) {
+      if (!line.materialId) {
+        setMsgError(true);
+        setMsg("Hammadde seç");
+        return;
+      }
+      const q = Number(line.qty);
+      const net = Number(line.unitPriceNet);
+      if (!(q > 0) || Number.isNaN(q)) {
+        setMsgError(true);
+        setMsg("Miktar zorunlu");
+        return;
+      }
+      if (!(net >= 0) || Number.isNaN(net)) {
+        setMsgError(true);
+        setMsg("Birim fiyat zorunlu");
+        return;
+      }
+      const vat =
+        line.vatRate === 0 || line.vatRate === 0.13 || line.vatRate === 0.24
+          ? line.vatRate
+          : 0.13;
+      payloadLines.push({
+        materialId: line.materialId,
         qty: q,
         unitPriceNet: net,
-        vatRate,
-        expiryDate: expiryDate.trim()
-          ? dateInputToIso(expiryDate)
+        vatRate: vat,
+        expiryDate: line.expiryDate.trim()
+          ? dateInputToIso(line.expiryDate)
           : undefined,
-      },
-    ];
+      });
+    }
+    const previewGross = roundMoney(
+      payloadLines.reduce((sum, line) => {
+        const n = roundMoney(line.qty * line.unitPriceNet);
+        return sum + n + roundMoney(vatAmount(n, line.vatRate));
+      }, 0)
+    );
 
     setBusy(true);
     if (editingId) {
       const cash = Math.max(0, Number(paidCash) || 0);
       const bank = Math.max(0, Number(paidBank) || 0);
       const paid = roundMoney(cash + bank);
-      const previewGross = roundMoney(q * net + vatAmount(q * net, vatRate));
       if (paid > previewGross + 0.0001) {
         setBusy(false);
         setMsgError(true);
@@ -422,7 +499,7 @@ export default function AlimlarPage() {
           partyId,
           date: dateInputToIso(date),
           invoiceNo: invoiceNo.trim(),
-          lines,
+          lines: payloadLines,
           paidCash: cash,
           paidBank: bank,
         }),
@@ -451,7 +528,7 @@ export default function AlimlarPage() {
         paidAmount: Number(paidAmount || 0),
         paymentMethod:
           Number(paidAmount || 0) > 0 ? createPayMethod : undefined,
-        lines,
+        lines: payloadLines,
       }),
     });
     const data = await readJsonBody(res);
@@ -656,66 +733,145 @@ export default function AlimlarPage() {
                     placeholder="örn. AF-2026-01"
                   />
                 </Field>
-                <Field label="Son kullanma (SKT)">
-                  <input
-                    className={inputClass}
-                    type="date"
-                    value={expiryDate}
-                    onChange={(e) => setExpiryDate(e.target.value)}
-                  />
-                </Field>
-                <Field label="Hammadde">
-                  <select
-                    className={inputClass}
-                    value={materialId}
-                    onChange={(e) => {
-                      setMaterialId(e.target.value);
-                      const m = materials.find((x) => x._id === e.target.value);
-                      if (m) setVatRate(m.vatRate);
-                    }}
-                    required
-                  >
-                    <option value="">Seç</option>
-                    {materials.map((m) => (
-                      <option key={m._id} value={m._id}>
-                        {m.code?.trim()
-                          ? `${m.name} — ${m.code.trim()} (${m.unit})`
-                          : `${m.name} (${m.unit})`}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="KDV">
-                  <select
-                    className={inputClass}
-                    value={vatRate}
-                    onChange={(e) => setVatRate(Number(e.target.value))}
-                  >
-                    <option value={0.13}>%13</option>
-                    <option value={0.24}>%24</option>
-                    <option value={0}>%0</option>
-                  </select>
-                </Field>
-                <Field label="Miktar">
-                  <input
-                    className={inputClass}
-                    type="number"
-                    step="any"
-                    value={qty}
-                    onChange={(e) => setQty(e.target.value)}
-                    required
-                  />
-                </Field>
-                <Field label="Birim fiyat net (EUR)">
-                  <input
-                    className={inputClass}
-                    type="number"
-                    step="any"
-                    value={unitPriceNet}
-                    onChange={(e) => setUnitPriceNet(e.target.value)}
-                    required
-                  />
-                </Field>
+                <div className="md:col-span-2 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium">Hammaddeler</span>
+                    <button
+                      type="button"
+                      className={btnGhost}
+                      onClick={() => setLines((rows) => [...rows, emptyLine()])}
+                    >
+                      + Hammadde ekle
+                    </button>
+                  </div>
+                  {lines.map((line, idx) => (
+                    <div
+                      key={idx}
+                      className="grid gap-2 md:grid-cols-[minmax(0,1.4fr)_5.5rem_6.5rem_8rem_9rem_auto] md:items-end"
+                    >
+                      <Field label={idx === 0 ? "Hammadde" : " "}>
+                        <select
+                          className={inputClass}
+                          value={line.materialId}
+                          required={idx === 0}
+                          onChange={(e) => {
+                            const id = e.target.value;
+                            const m = materials.find((x) => x._id === id);
+                            const last =
+                              !editingId && id ? supplierPrices[id] : undefined;
+                            setLines((rows) =>
+                              rows.map((row, i) =>
+                                i === idx
+                                  ? {
+                                      ...row,
+                                      materialId: id,
+                                      vatRate: m ? m.vatRate : row.vatRate,
+                                      unitPriceNet: editingId
+                                        ? row.unitPriceNet
+                                        : last != null
+                                          ? String(last)
+                                          : "",
+                                    }
+                                  : row
+                              )
+                            );
+                          }}
+                        >
+                          <option value="">Seç</option>
+                          {materials.map((m) => (
+                            <option key={m._id} value={m._id}>
+                              {m.code?.trim()
+                                ? `${m.name} — ${m.code.trim()} (${m.unit})`
+                                : `${m.name} (${m.unit})`}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label={idx === 0 ? "KDV" : " "}>
+                        <select
+                          className={inputClass}
+                          value={line.vatRate}
+                          onChange={(e) => {
+                            const vat = Number(e.target.value);
+                            setLines((rows) =>
+                              rows.map((row, i) =>
+                                i === idx ? { ...row, vatRate: vat } : row
+                              )
+                            );
+                          }}
+                        >
+                          <option value={0.13}>%13</option>
+                          <option value={0.24}>%24</option>
+                          <option value={0}>%0</option>
+                        </select>
+                      </Field>
+                      <Field label={idx === 0 ? "Miktar" : " "}>
+                        <input
+                          className={inputClass}
+                          type="number"
+                          step="any"
+                          value={line.qty}
+                          required={idx === 0}
+                          onChange={(e) => {
+                            const qty = e.target.value;
+                            setLines((rows) =>
+                              rows.map((row, i) =>
+                                i === idx ? { ...row, qty } : row
+                              )
+                            );
+                          }}
+                        />
+                      </Field>
+                      <Field label={idx === 0 ? "Birim fiyat net" : " "}>
+                        <input
+                          className={inputClass}
+                          type="number"
+                          step="any"
+                          value={line.unitPriceNet}
+                          required={idx === 0}
+                          onChange={(e) => {
+                            const unitPriceNet = e.target.value;
+                            setLines((rows) =>
+                              rows.map((row, i) =>
+                                i === idx ? { ...row, unitPriceNet } : row
+                              )
+                            );
+                          }}
+                        />
+                      </Field>
+                      <Field label={idx === 0 ? "SKT" : " "}>
+                        <input
+                          className={inputClass}
+                          type="date"
+                          value={line.expiryDate}
+                          onChange={(e) => {
+                            const expiryDate = e.target.value;
+                            setLines((rows) =>
+                              rows.map((row, i) =>
+                                i === idx ? { ...row, expiryDate } : row
+                              )
+                            );
+                          }}
+                        />
+                      </Field>
+                      <div className="pb-0.5">
+                        {lines.length > 1 ? (
+                          <button
+                            type="button"
+                            className={`${btnGhost} px-2 py-2 text-xs`}
+                            onClick={() =>
+                              setLines((rows) =>
+                                rows.filter((_, i) => i !== idx)
+                              )
+                            }
+                          >
+                            Sil
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
                 {!editingId ? (
                   <>
                     <Field label="Ödenen (şimdi)">
@@ -1018,7 +1174,20 @@ export default function AlimlarPage() {
             </thead>
             <tbody>
               {purchases.map((p) => {
-                const skt = p.lines?.[0]?.expiryDate;
+                const sktDates = [
+                  ...new Set(
+                    (p.lines ?? [])
+                      .map((l) => l.expiryDate)
+                      .filter((d): d is string => Boolean(d))
+                      .map((d) => formatDateTr(d))
+                  ),
+                ];
+                const skt =
+                  sktDates.length === 0
+                    ? ""
+                    : sktDates.length === 1
+                      ? sktDates[0]
+                      : `${sktDates[0]} +${sktDates.length - 1}`;
                 return (
                   <tr key={p._id} className="border-t border-(--line)">
                     <td className="py-2">{formatDateTr(p.date)}</td>
@@ -1030,9 +1199,7 @@ export default function AlimlarPage() {
                         p.invoiceNo || "—"
                       )}
                     </td>
-                    <td className="py-2">
-                      {skt ? formatDateTr(skt) : "—"}
-                    </td>
+                    <td className="py-2">{skt || "—"}</td>
                     <td className="py-2">{formatEur(p.totalGross)}</td>
                     <td className="py-2">{formatEur(p.paidAmount)}</td>
                     <td className="py-2">{formatPayMethods(p)}</td>
