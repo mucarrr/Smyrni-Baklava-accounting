@@ -334,7 +334,7 @@ export default function AlacaklarPage() {
 
       <Panel className="mb-4 print:hidden">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-medium">
+          <h3 className="rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
             {editingId ? "Açılış alacağı düzenle" : "Açılış alacağı"}
           </h3>
           {editingId ? (
@@ -490,9 +490,11 @@ export default function AlacaklarPage() {
           </div>
 
           <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 text-sm font-medium">Tüm kalemler</h3>
+            <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
+              Tüm kalemler
+            </h3>
             <table className="w-full min-w-140 text-left text-sm">
-              <thead className="text-(--muted)">
+              <thead className="tone-blue">
                 <tr>
                   <th className="pb-2 font-medium">Tarih</th>
                   <th className="pb-2 font-medium">Tür</th>
@@ -527,9 +529,11 @@ export default function AlacaklarPage() {
           </Panel>
 
           <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 text-sm font-medium">Açık satışlar / açılış</h3>
+            <h3 className="mb-2 rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
+              Açık satışlar / açılış
+            </h3>
             <table className="w-full min-w-140 text-left text-sm">
-              <thead className="text-(--muted)">
+              <thead className="tone-green">
                 <tr>
                   <th className="pb-2 font-medium">Tarih</th>
                   <th className="pb-2 font-medium">Müşteri</th>
@@ -593,12 +597,14 @@ export default function AlacaklarPage() {
 
           {(data.credits ?? []).length ? (
             <Panel className="overflow-x-auto print:border print:p-2">
-              <h3 className="mb-2 text-sm font-medium">Müşteri avansı</h3>
+              <h3 className="mb-2 rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
+                Müşteri avansı
+              </h3>
               <p className="mb-2 text-xs text-(--muted)">
                 Fazla tahsilat. Borç yoksa burada durur, sonraki sevkiyata düşer.
               </p>
               <table className="w-full text-left text-sm">
-                <thead className="text-(--muted)">
+                <thead className="tone-gold">
                   <tr>
                     <th className="pb-2 font-medium">Müşteri</th>
                     <th className="pb-2 font-medium">Tür</th>
@@ -640,7 +646,7 @@ export default function AlacaklarPage() {
                   tone={group.tone}
                 />
                 <table className="w-full text-left text-sm">
-                  <thead className="text-(--muted)">
+                  <thead className="tone-green">
                     <tr>
                       <th className="pb-2 font-medium">Müşteri</th>
                       <th className="pb-2 font-medium">Toplam</th>

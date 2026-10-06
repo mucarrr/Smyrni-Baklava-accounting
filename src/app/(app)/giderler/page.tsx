@@ -559,7 +559,9 @@ export default function GiderlerPage() {
       ) : null}
 
       <Panel className="mb-4">
-        <h3 className="mb-1 font-medium">Açılış bakiyesi (geçmiş borç)</h3>
+        <h3 className="mb-1 rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
+          Açılış bakiyesi (geçmiş borç)
+        </h3>
         <p className="mb-3 text-sm text-(--muted)">
           Elektrik, kira vb. sisteme geçmeden önceki açık borçlar. Kar-zarara
           yazılmaz; borç ve ödemeye girer.
@@ -658,7 +660,9 @@ export default function GiderlerPage() {
       </Panel>
 
       <Panel className="mb-4">
-        <h3 className="mb-3 font-medium">Gider girişi</h3>
+        <h3 className="mb-3 rounded-md bg-[#6b3a4e] px-3 py-1.5 text-sm font-semibold text-white">
+          Gider girişi
+        </h3>
         <form
           onSubmit={submit}
           className="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
@@ -793,7 +797,9 @@ export default function GiderlerPage() {
       </Panel>
 
       <Panel className="mb-4">
-        <h3 className="mb-1 font-medium">Ödeme</h3>
+        <h3 className="mb-1 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
+          Ödeme
+        </h3>
         <p className="mb-3 text-sm text-(--muted)">
           Açık gider borcuna tarih, tutar ve ödeme yöntemi gir.
         </p>
@@ -884,7 +890,7 @@ export default function GiderlerPage() {
 
       {templates.length ? (
         <Panel className="mb-4 overflow-x-auto">
-          <h3 className="mb-1 text-sm font-medium">
+          <h3 className="mb-1 rounded-md bg-[#6b3a4e] px-3 py-1.5 text-sm font-semibold text-white">
             Aylık otomatik eklenen sabitler
           </h3>
           <p className="mb-2 text-xs text-(--muted)">
@@ -892,7 +898,7 @@ export default function GiderlerPage() {
             Personel maaşı ayın son günü; kasaya ödeme kaydedilince düşer.
           </p>
           <table className="w-full text-left text-sm">
-            <thead className="text-(--muted)">
+            <thead className="tone-rose">
               <tr>
                 <th className="pb-2 font-medium">Kategori</th>
                 <th className="pb-2 font-medium">Gün</th>
@@ -979,9 +985,11 @@ export default function GiderlerPage() {
       ) : null}
 
       <Panel className="overflow-x-auto">
-        <h3 className="mb-2 text-sm font-medium">Gider listesi (borç)</h3>
+        <h3 className="mb-2 rounded-md bg-[#6b3a4e] px-3 py-1.5 text-sm font-semibold text-white">
+          Gider listesi (borç)
+        </h3>
         <table className="w-full min-w-160 text-left text-sm">
-          <thead className="text-(--muted)">
+          <thead className="tone-rose">
             <tr>
               <th className="pb-2 font-medium">Tarih</th>
               <th className="pb-2 font-medium">Kategori</th>

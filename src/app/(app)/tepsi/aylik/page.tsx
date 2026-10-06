@@ -254,10 +254,15 @@ function ReportBody() {
       {report ? (
         <div className="space-y-6 print:space-y-4">
           <div className="hidden print:block">
-            <h1 className="text-xl font-semibold">
-              Symrni — Aylık satılan ürünler
-            </h1>
-            <p className="mt-1 text-sm capitalize">{report.label}</p>
+            <div className="mb-3 border-b-2 border-[#1f6b4a] pb-2">
+              <p className="text-[10px] font-medium tracking-[0.14em] text-[#1f6b4a]">
+                SMYRNI
+              </p>
+              <h1 className="text-lg leading-tight font-semibold">
+                Aylık satılan ürünler
+              </h1>
+              <p className="text-xs text-[#5a6a60] capitalize">{report.label}</p>
+            </div>
             {report.filters.category || report.filters.partyId ? (
               <p className="mt-1 text-sm text-(--muted)">
                 {[
@@ -282,25 +287,32 @@ function ReportBody() {
             <SummaryCard
               label="Ürün çeşidi"
               value={String(report.totals.productCount)}
+              tone="blue"
             />
             <SummaryCard
               label="Satış kaydı"
               value={String(report.totals.salesCount)}
+              tone="gold"
             />
-            <SummaryCard label="Net ciro" value={formatEur(report.totals.net)} />
+            <SummaryCard
+              label="Net ciro"
+              value={formatEur(report.totals.net)}
+              tone="green"
+            />
             <SummaryCard
               label="Brüt ciro"
               value={formatEur(report.totals.gross)}
+              tone="total"
             />
           </div>
 
           <section>
-            <h3 className="mb-2 font-medium capitalize">
+            <h3 className="mb-2 rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white capitalize">
               Ürünler — {report.label}
             </h3>
             <Panel className="overflow-x-auto print:border print:p-2">
               <table className="w-full text-left text-sm">
-                <thead className="text-(--muted)">
+                <thead className="tone-green">
                   <tr>
                     <th className="pb-2 font-medium">Ürün</th>
                     <th className="pb-2 font-medium">Kategori</th>
@@ -333,8 +345,8 @@ function ReportBody() {
                 </tbody>
                 {report.rows.length ? (
                   <tfoot>
-                    <tr className="border-t border-(--line) font-medium">
-                      <td className="py-2" colSpan={2}>
+                    <tr className="bg-[#1f6b4a] font-medium text-white">
+                      <td className="px-2 py-2" colSpan={2}>
                         Toplam
                       </td>
                       <td className="py-2">{formatQty(report.totals.qty)}</td>
@@ -350,7 +362,7 @@ function ReportBody() {
           </section>
 
           <section>
-            <h3 className="mb-2 font-medium capitalize">
+            <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white capitalize">
               Şube / cari kırılımı — {report.label}
               {report.filters.category
                 ? ` (${report.filters.category})`
@@ -362,7 +374,7 @@ function ReportBody() {
             </p>
             <Panel className="overflow-x-auto print:border print:p-2">
               <table className="w-full text-left text-sm">
-                <thead className="text-(--muted)">
+                <thead className="tone-blue">
                   <tr>
                     <th className="pb-2 font-medium">Cari</th>
                     <th className="pb-2 font-medium">Tür</th>
@@ -401,8 +413,8 @@ function ReportBody() {
                 </tbody>
                 {report.byParty.length ? (
                   <tfoot>
-                    <tr className="border-t border-(--line) font-medium">
-                      <td className="py-2" colSpan={3}>
+                    <tr className="bg-[#1f6b4a] font-medium text-white">
+                      <td className="px-2 py-2" colSpan={3}>
                         Toplam ({report.totals.partyCount} cari)
                       </td>
                       <td className="py-2">
@@ -432,10 +444,37 @@ function ReportBody() {
   );
 }
 
-function SummaryCard({ label, value }: { label: string; value: string }) {
+const CARD_TONE = {
+  green: { bar: "#1f6b4a", soft: "#e7f3ec", ink: "#143d2b" },
+  gold: { bar: "#9a6412", soft: "#fbf3df", ink: "#5c3b08" },
+  blue: { bar: "#1d4e89", soft: "#e7f0f8", ink: "#163a66" },
+  total: { bar: "#143d2b", soft: "#1f6b4a", ink: "#ffffff" },
+} as const;
+
+function SummaryCard({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string;
+  tone: keyof typeof CARD_TONE;
+}) {
+  const colors = CARD_TONE[tone];
   return (
-    <div className="rounded-lg border border-(--line) bg-(--panel) px-3 py-3">
-      <div className="text-xs text-(--muted)">{label}</div>
+    <div
+      className="rounded-lg border px-3 py-3"
+      style={{
+        background: colors.soft,
+        color: colors.ink,
+        borderColor: colors.soft,
+      }}
+    >
+      <div
+        className="mb-1 h-1 w-8 rounded-full"
+        style={{ background: colors.bar }}
+      />
+      <div className="text-xs">{label}</div>
       <div className="mt-1 text-lg font-medium tabular-nums">{value}</div>
     </div>
   );

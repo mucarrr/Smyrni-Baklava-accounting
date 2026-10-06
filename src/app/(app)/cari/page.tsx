@@ -240,7 +240,14 @@ export default function CariPage() {
       </div>
 
       <div className="mb-4 hidden print:block">
-        <h1 className="text-xl font-semibold">Smyrni — Cari / müşteri listesi</h1>
+        <div className="border-b-2 border-[#1d4e89] pb-2">
+          <p className="text-[10px] font-medium tracking-[0.14em] text-[#1d4e89]">
+            SMYRNI
+          </p>
+          <h1 className="text-lg leading-tight font-semibold">
+            Cari / müşteri listesi
+          </h1>
+        </div>
         <p className="mt-1 text-sm">
           {new Date().toLocaleDateString("tr-TR")} · {items.length} kayıt
         </p>
@@ -255,6 +262,9 @@ export default function CariPage() {
       ) : null}
 
       <Panel className="mb-4 print:hidden">
+        <h3 className="mb-3 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
+          {editingId ? "Cari düzenle" : "Yeni cari"}
+        </h3>
         <form
           onSubmit={submit}
           className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
@@ -322,7 +332,7 @@ export default function CariPage() {
 
       <Panel className="overflow-x-auto print:border print:p-2">
         <table className="w-full text-left text-sm">
-          <thead className="text-(--muted)">
+          <thead className="tone-blue">
             <tr>
               <th className="pb-2">Ad</th>
               <th className="pb-2">Tür</th>

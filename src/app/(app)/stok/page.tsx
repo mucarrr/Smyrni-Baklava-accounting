@@ -14,6 +14,7 @@ import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import {
   formatEur,
   formatQty,
+  upperTr,
   formatDateTr,
   dateInputToIso,
   toDateInputValue,
@@ -617,7 +618,9 @@ export default function StokPage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel>
-          <h3 className="mb-3 font-medium">Yeni hammadde</h3>
+          <h3 className="mb-3 rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
+            Yeni hammadde
+          </h3>
           <form onSubmit={addMaterial} className="space-y-3">
             <div className="grid grid-cols-2 gap-2">
               <Field label="Ad">
@@ -649,7 +652,7 @@ export default function StokPage() {
                   <option value="">Seç</option>
                   {["kg", "lt", "adet", "paket", "koli"].map((u) => (
                     <option key={u} value={u}>
-                      {u}
+                      {upperTr(u)}
                     </option>
                   ))}
                 </select>
@@ -690,7 +693,9 @@ export default function StokPage() {
         </Panel>
 
         <Panel>
-          <h3 className="mb-3 font-medium">Açılış stoğu</h3>
+          <h3 className="mb-3 rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
+            Açılış stoğu
+          </h3>
           <form onSubmit={addOpening} className="space-y-3">
             <Field label="Hammadde">
               <SearchableSelect
@@ -766,18 +771,18 @@ export default function StokPage() {
                 key={g.key}
                 className="overflow-hidden rounded border border-(--line)"
               >
-                <div className="flex flex-wrap items-center gap-3 bg-(--accent-soft) px-3 py-3 text-sm">
+                <div className="flex flex-wrap items-center gap-3 bg-[#e7f3ec] px-3 py-3 text-sm text-[#143d2b]">
                   <button
                     type="button"
                     onClick={() => toggle(g.key)}
                     className="flex min-w-0 flex-1 items-center gap-3 text-left hover:opacity-90"
                   >
-                    <span className="w-4 shrink-0 text-(--muted)">
+                    <span className="w-4 shrink-0 opacity-70">
                       {isOpen ? "▾" : "▸"}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="font-medium">{g.name}</div>
-                      <div className="mt-0.5 text-xs text-(--muted)">
+                      <div className="mt-0.5 text-xs opacity-80">
                         {g.category} · KDV %{Math.round(g.vatRate * 100)} · son
                         alım {formatEur(g.lastPurchasePrice)}
                         {g.codes.length ? ` · ${g.codes.length} kod` : null}
@@ -864,7 +869,7 @@ export default function StokPage() {
                           <col style={{ width: "18%" }} />
                           <col style={{ width: "6%" }} />
                         </colgroup>
-                        <thead className="text-xs text-(--muted)">
+                        <thead className="tone-green text-xs">
                           <tr>
                             <th className="py-1 font-medium">Tarih</th>
                             <th className="py-1 font-medium">Tür</th>
@@ -1107,7 +1112,7 @@ export default function StokPage() {
                                             step="any"
                                             min="0"
                                             max={r.remainingQty}
-                                            placeholder={r.unit}
+                                            placeholder={upperTr(r.unit)}
                                             disabled={r.remainingQty <= 0}
                                             value={usedDraft[r._id] ?? ""}
                                             onChange={(e) =>

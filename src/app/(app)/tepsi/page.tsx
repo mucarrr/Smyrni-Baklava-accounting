@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/primitives";
 import {
   formatEur,
+  upperTr,
   formatDateTr,
   todayInputValue,
   dateInputToIso,
@@ -691,7 +692,7 @@ export default function TepsiPage() {
 
       <Panel className="mb-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-medium">
+          <h3 className="rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
             {editingOpeningId
               ? "Açılış alacağı düzenle"
               : editingId
@@ -853,7 +854,7 @@ export default function TepsiPage() {
                     }}
                     options={products.map((p) => ({
                       value: p._id,
-                      label: `${p.name} (${p.unit})`,
+                      label: `${p.name} (${upperTr(p.unit)})`,
                       keywords: `${p.name} ${p.unit}`,
                     }))}
                   />
@@ -1042,7 +1043,9 @@ export default function TepsiPage() {
       </Panel>
 
       <Panel className="mb-4">
-        <h3 className="mb-3 font-medium">Tahsilat</h3>
+        <h3 className="mb-3 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
+          Tahsilat
+        </h3>
         <form
           onSubmit={submitPayment}
           className="grid gap-3 md:grid-cols-2 lg:grid-cols-5"
@@ -1108,7 +1111,7 @@ export default function TepsiPage() {
 
       <Panel className="overflow-x-auto">
         <table className="w-full min-w-160 text-left text-sm">
-          <thead className="text-(--muted)">
+          <thead className="tone-green">
             <tr>
               <th className="pb-2">Tarih</th>
               <th className="pb-2">Müşteri</th>

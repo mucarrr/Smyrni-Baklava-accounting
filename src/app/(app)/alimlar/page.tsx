@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/primitives";
 import {
   formatEur,
+  upperTr,
   todayInputValue,
   dateInputToIso,
   formatDateTr,
@@ -618,7 +619,7 @@ export default function AlimlarPage() {
 
         <Panel className="mb-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-medium">
+            <h3 className="rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
               {editingId
                 ? editingOpening
                   ? "Açılış borcu düzenle"
@@ -781,8 +782,8 @@ export default function AlimlarPage() {
                           {materials.map((m) => (
                             <option key={m._id} value={m._id}>
                               {m.code?.trim()
-                                ? `${m.name} — ${m.code.trim()} (${m.unit})`
-                                : `${m.name} (${m.unit})`}
+                                ? `${m.name} — ${m.code.trim()} (${upperTr(m.unit)})`
+                                : `${m.name} (${upperTr(m.unit)})`}
                             </option>
                           ))}
                         </select>
@@ -995,7 +996,9 @@ export default function AlimlarPage() {
         </Panel>
 
         <Panel className="mb-4">
-          <h3 className="mb-3 font-medium">Ödeme</h3>
+          <h3 className="mb-3 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
+            Ödeme
+          </h3>
           <p className="mb-3 text-sm text-(--muted)">
             Kalan borçlu faturalara ve açılış borçlarına tarih, tutar ve ödeme
             yöntemi gir.
@@ -1092,18 +1095,25 @@ export default function AlimlarPage() {
       </div>
 
       <div className="hidden print:block mb-4">
-        <h1 className="text-xl font-semibold">
-          Symrni — Tedarikçi kalan bakiyeleri
-        </h1>
-        <p className="mt-1 text-sm">
-          {new Date().toLocaleDateString("tr-TR")}
-        </p>
+        <div className="border-b-2 border-[#9a6412] pb-2">
+          <p className="text-[10px] font-medium tracking-[0.14em] text-[#9a6412]">
+            SMYRNI
+          </p>
+          <h1 className="text-lg leading-tight font-semibold">
+            Tedarikçi kalan bakiyeleri
+          </h1>
+          <p className="text-xs text-[#5a6a60]">
+            {new Date().toLocaleDateString("tr-TR")}
+          </p>
+        </div>
       </div>
 
       {supplierBalances.length ? (
         <Panel className="mb-4 overflow-x-auto print:border print:p-2">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 print:hidden">
-            <h3 className="text-sm font-medium">Tedarikçi bakiyeleri</h3>
+            <h3 className="rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
+              Tedarikçi bakiyeleri
+            </h3>
             <button
               type="button"
               className={btnGhost}
@@ -1114,11 +1124,11 @@ export default function AlimlarPage() {
               Yazdır / PDF
             </button>
           </div>
-          <h3 className="mb-2 hidden text-sm font-medium print:block">
+          <h3 className="mb-2 hidden rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white print:block">
             Kalan bakiyesi olan tedarikçiler
           </h3>
           <table className="w-full text-left text-sm">
-            <thead className="text-(--muted)">
+            <thead className="tone-gold">
               <tr>
                 <th className="pb-2 font-medium">Tedarikçi</th>
                 <th className="pb-2 font-medium">Toplam borç</th>
@@ -1157,9 +1167,11 @@ export default function AlimlarPage() {
 
       <div className="print:hidden">
         <Panel className="overflow-x-auto">
-          <h3 className="mb-2 text-sm font-medium">Alım faturaları</h3>
+          <h3 className="mb-2 rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
+            Alım faturaları
+          </h3>
           <table className="w-full min-w-140 text-left text-sm">
-            <thead className="text-(--muted)">
+            <thead className="tone-gold">
               <tr>
                 <th className="pb-2 font-medium">Tarih</th>
                 <th className="pb-2 font-medium">Tedarikçi</th>

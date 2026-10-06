@@ -122,19 +122,24 @@ function ReportBody() {
       {report ? (
         <div className="space-y-6 print:space-y-4">
           <div className="hidden print:block">
-            <h1 className="text-xl font-semibold">
-              Symrni — Aylık stok çıktısı
-            </h1>
-            <p className="mt-1 text-sm capitalize">{report.label}</p>
+            <div className="mb-3 border-b-2 border-[#1f6b4a] pb-2">
+              <p className="text-[10px] font-medium tracking-[0.14em] text-[#1f6b4a]">
+                SMYRNI
+              </p>
+              <h1 className="text-lg leading-tight font-semibold">
+                Aylık stok çıktısı
+              </h1>
+              <p className="text-xs text-[#5a6a60] capitalize">{report.label}</p>
+            </div>
           </div>
 
           <section>
-            <h3 className="mb-2 font-medium capitalize">
+            <h3 className="mb-2 rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white capitalize">
               Gelen ürünler — {report.label}
             </h3>
             <Panel className="overflow-x-auto print:border print:p-2">
               <table className="w-full text-left text-sm">
-                <thead className="text-(--muted)">
+                <thead className="tone-green">
                   <tr>
                     <th className="pb-2 font-medium">Tarih</th>
                     <th className="pb-2 font-medium">Tür</th>
@@ -186,12 +191,12 @@ function ReportBody() {
           </section>
 
           <section>
-            <h3 className="mb-2 font-medium capitalize">
+            <h3 className="mb-2 rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white capitalize">
               Kullanılan ürünler — {report.label}
             </h3>
             <Panel className="overflow-x-auto print:border print:p-2">
               <table className="w-full text-left text-sm">
-                <thead className="text-(--muted)">
+                <thead className="tone-gold">
                   <tr>
                     <th className="pb-2 font-medium">Tarih</th>
                     <th className="pb-2 font-medium">Ürün</th>

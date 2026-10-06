@@ -421,7 +421,7 @@ export default function BorclarPage() {
 
       <Panel className="mb-4 print:hidden">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-medium">
+          <h3 className="rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
             {editingId ? "Açılış borcu düzenle" : "Açılış borcu"}
           </h3>
           {editingId ? (
@@ -656,9 +656,11 @@ export default function BorclarPage() {
 
           <div className="print:hidden space-y-4">
           <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 text-sm font-medium">Tüm kalemler</h3>
+            <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
+              Tüm kalemler
+            </h3>
             <table className="w-full min-w-140 text-left text-sm">
-              <thead className="text-(--muted)">
+              <thead className="tone-blue">
                 <tr>
                   <th className="pb-2 font-medium">Tarih</th>
                   <th className="pb-2 font-medium">Tür</th>
@@ -702,7 +704,7 @@ export default function BorclarPage() {
               tone={PRINT_TONES.supplier}
             />
             <table className="w-full min-w-140 text-left text-sm">
-              <thead className="text-(--muted)">
+              <thead className="tone-green">
                 <tr>
                   <th className="pb-2 font-medium">Tarih</th>
                   <th className="pb-2 font-medium">Tedarikçi</th>
@@ -775,11 +777,11 @@ export default function BorclarPage() {
 
           {data.supplierBalances.length ? (
             <Panel className="overflow-x-auto print:border print:p-2">
-              <h3 className="mb-2 text-sm font-medium">
+              <h3 className="mb-2 rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
                 Tedarikçi bakiyeleri
               </h3>
               <table className="w-full text-left text-sm">
-                <thead className="text-(--muted)">
+                <thead className="tone-green">
                   <tr>
                     <th className="pb-2 font-medium">Tedarikçi</th>
                     <th className="pb-2 font-medium">Toplam borç</th>
@@ -813,7 +815,7 @@ export default function BorclarPage() {
               tone={PRINT_TONES.person}
             />
             <table className="w-full min-w-140 text-left text-sm">
-              <thead className="text-(--muted)">
+              <thead className="tone-gold">
                 <tr>
                   <th className="pb-2 font-medium">Tarih</th>
                   <th className="pb-2 font-medium">Şahıs</th>
@@ -886,9 +888,11 @@ export default function BorclarPage() {
 
           {(data.personBalances ?? []).length ? (
             <Panel className="overflow-x-auto print:border print:p-2">
-              <h3 className="mb-2 text-sm font-medium">Şahıs bakiyeleri</h3>
+              <h3 className="mb-2 rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
+                Şahıs bakiyeleri
+              </h3>
               <table className="w-full text-left text-sm">
-                <thead className="text-(--muted)">
+                <thead className="tone-gold">
                   <tr>
                     <th className="pb-2 font-medium">Şahıs</th>
                     <th className="pb-2 font-medium">Toplam borç</th>
@@ -922,7 +926,7 @@ export default function BorclarPage() {
               tone={PRINT_TONES.expense}
             />
             <table className="w-full min-w-140 text-left text-sm">
-              <thead className="text-(--muted)">
+              <thead className="tone-rose">
                 <tr>
                   <th className="pb-2 font-medium">Tarih</th>
                   <th className="pb-2 font-medium">Kategori</th>
@@ -1000,7 +1004,7 @@ export default function BorclarPage() {
               tone={PRINT_TONES.staff}
             />
             <table className="w-full min-w-140 text-left text-sm">
-              <thead className="text-(--muted)">
+              <thead className="tone-blue">
                 <tr>
                   <th className="pb-2 font-medium">Tarih</th>
                   <th className="pb-2 font-medium">Personel</th>
@@ -1073,11 +1077,11 @@ export default function BorclarPage() {
 
           {(data.staffBalances ?? []).length ? (
             <Panel className="overflow-x-auto print:border print:p-2">
-              <h3 className="mb-2 text-sm font-medium">
+              <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
                 Personel bakiyeleri
               </h3>
               <table className="w-full text-left text-sm">
-                <thead className="text-(--muted)">
+                <thead className="tone-blue">
                   <tr>
                     <th className="pb-2 font-medium">Personel</th>
                     <th className="pb-2 font-medium">Toplam borç</th>
@@ -1105,9 +1109,11 @@ export default function BorclarPage() {
           ) : null}
 
           <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 text-sm font-medium">Personel maaşları</h3>
+            <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
+              Personel maaşları
+            </h3>
             <table className="w-full text-left text-sm">
-              <thead className="text-(--muted)">
+              <thead className="tone-blue">
                 <tr>
                   <th className="pb-2 font-medium">Personel</th>
                   <th className="pb-2 font-medium">Aylık maaş</th>

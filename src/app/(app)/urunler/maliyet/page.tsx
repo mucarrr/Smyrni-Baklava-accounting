@@ -6,7 +6,7 @@ import {
   Panel,
   btnGhost,
 } from "@/components/ui/primitives";
-import { formatEur } from "@/lib/utils";
+import { formatEur, upperTr } from "@/lib/utils";
 import { useRegisterShare } from "@/components/share/ShareContext";
 import { readJsonBody } from "@/lib/http";
 
@@ -120,11 +120,16 @@ export default function UrunMaliyetPage() {
       </div>
 
       <div className="mb-4 hidden print:block">
-        <h1 className="text-xl font-semibold">Smyrni — Ürün maliyeti</h1>
-        <p className="mt-1 text-sm">
-          {new Date().toLocaleDateString("tr-TR")} · reçete × son alım (fire
-          dahil)
-        </p>
+        <div className="border-b-2 border-[#9a6412] pb-2">
+          <p className="text-[10px] font-medium tracking-[0.14em] text-[#9a6412]">
+            SMYRNI
+          </p>
+          <h1 className="text-lg leading-tight font-semibold">Ürün maliyeti</h1>
+          <p className="text-xs text-[#5a6a60]">
+            {new Date().toLocaleDateString("tr-TR")} · reçete × son alım (fire
+            dahil)
+          </p>
+        </div>
       </div>
 
       {msg ? (
@@ -146,7 +151,7 @@ export default function UrunMaliyetPage() {
 
       <Panel className="overflow-x-auto print:border print:p-2">
         <table className="w-full min-w-180 text-left text-sm">
-          <thead className="text-(--muted)">
+          <thead className="tone-gold">
             <tr>
               <th className="pb-2">Kategori</th>
               <th className="pb-2">Ürün</th>
@@ -168,7 +173,7 @@ export default function UrunMaliyetPage() {
                     <td className="py-2">
                       <span className="font-medium">{row.name}</span>
                       <span className="ml-1.5 text-(--muted)">
-                        ({row.unit})
+                        ({upperTr(row.unit)})
                       </span>
                       {!row.hasRecipe ? (
                         <span className="ml-2 text-xs text-amber-700 print:hidden">
@@ -217,7 +222,7 @@ export default function UrunMaliyetPage() {
                     >
                       <td colSpan={8} className="py-3">
                         <table className="w-full text-left text-sm">
-                          <thead className="text-(--muted)">
+                          <thead className="tone-green">
                             <tr>
                               <th className="pb-1 font-normal">Hammadde</th>
                               <th className="pb-1 font-normal">Miktar</th>
@@ -236,7 +241,7 @@ export default function UrunMaliyetPage() {
                                 <td className="py-1">
                                   {l.qty}
                                   {l.materialUnit
-                                    ? ` ${l.materialUnit}`
+                                    ? ` ${upperTr(l.materialUnit)}`
                                     : ""}
                                 </td>
                                 <td className="py-1">

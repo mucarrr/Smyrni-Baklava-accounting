@@ -263,15 +263,33 @@ function ReportBody() {
       {report ? (
         <div className="space-y-6 print:space-y-4">
           <div className="hidden print:block">
-            <h1 className="text-xl font-semibold">Smyrni — Kar / zarar</h1>
-            <p className="mt-1 text-sm capitalize">{report.label}</p>
-            <p className="text-sm text-(--muted)">
-              Çıktı: {new Date().toLocaleDateString("tr-TR")}
-            </p>
+            <div className="mb-3 flex items-end justify-between border-b-2 border-[#1f6b4a] pb-2">
+              <div>
+                <p className="text-[10px] font-medium tracking-[0.14em] text-[#1f6b4a]">
+                  SMYRNI
+                </p>
+                <h1 className="text-lg leading-tight font-semibold">
+                  Kar / zarar
+                </h1>
+                <p className="text-xs text-[#5a6a60] capitalize">
+                  {report.label} · çıktı {new Date().toLocaleDateString("tr-TR")}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-[10px] tracking-wide text-[#5a6a60]">
+                  KAR / ZARAR
+                </p>
+                <p className="text-lg font-semibold text-[#1f6b4a]">
+                  {formatEur(report.kar.netGross)}
+                </p>
+              </div>
+            </div>
           </div>
 
           <div className="print:hidden capitalize">
-            <h2 className="font-medium">{report.label}</h2>
+            <h2 className="inline-block rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
+              {report.label}
+            </h2>
             <p className="text-sm text-(--muted)">
               {report.gelir.salesCount} satış
               {report.gelir.uninvoicedCount
@@ -285,14 +303,20 @@ function ReportBody() {
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <SummaryCard label="Gelir (brüt)" value={report.gelir.gross} />
+            <SummaryCard
+              label="Gelir (brüt)"
+              value={report.gelir.gross}
+              tone="green"
+            />
             <SummaryCard
               label="Hammadde (brüt)"
               value={report.hammadde.gross}
+              tone="gold"
             />
             <SummaryCard
               label="İşletme gider (brüt)"
               value={report.gider.isletme?.gross ?? report.gider.gross}
+              tone="rose"
             />
             <SummaryCard
               label="Kar / zarar"
@@ -316,25 +340,30 @@ function ReportBody() {
                 <SummaryCard
                   label="Demirbaş (brüt)"
                   value={report.gider.demirbas.gross}
+                  tone="gold"
                 />
               ) : null}
               {report.gider.extra?.gross ? (
                 <SummaryCard
                   label="EXTRA (brüt)"
                   value={report.gider.extra.gross}
+                  tone="rose"
                 />
               ) : null}
               <SummaryCard
                 label="Tüm giderler (brüt)"
                 value={report.gider.gross}
+                tone="rose"
               />
             </div>
           ) : null}
 
           <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 text-sm font-medium">Kar / zarar tablosu</h3>
+            <h3 className="mb-2 rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
+              Kar / zarar tablosu
+            </h3>
             <table className="w-full min-w-100 text-left text-sm">
-              <thead className="text-(--muted)">
+              <thead className="tone-green">
                 <tr>
                   <th className="pb-2">Kalem</th>
                   <th className="pb-2 text-right">Tutar (brüt)</th>
@@ -390,11 +419,11 @@ function ReportBody() {
           </Panel>
 
           <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 text-sm font-medium">
+            <h3 className="mb-2 rounded-md bg-[#6b3a4e] px-3 py-1.5 text-sm font-semibold text-white">
               Giderler (kategori)
             </h3>
             <table className="w-full min-w-100 text-left text-sm">
-              <thead className="text-(--muted)">
+              <thead className="tone-rose">
                 <tr>
                   <th className="pb-2">Kategori</th>
                   <th className="pb-2 text-right">Adet</th>
@@ -475,11 +504,11 @@ function ReportBody() {
           </Panel>
 
           <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 text-sm font-medium">
+            <h3 className="mb-2 rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
               Kullanılan hammadde
             </h3>
             <table className="w-full min-w-120 text-left text-sm">
-              <thead className="text-(--muted)">
+              <thead className="tone-gold">
                 <tr>
                   <th className="pb-2">Malzeme</th>
                   <th className="pb-2">Kod</th>
@@ -528,23 +557,43 @@ function ReportBody() {
   );
 }
 
+const CARD_TONE = {
+  green: { bar: "#1f6b4a", soft: "#e7f3ec", ink: "#143d2b" },
+  gold: { bar: "#9a6412", soft: "#fbf3df", ink: "#5c3b08" },
+  rose: { bar: "#6b3a4e", soft: "#f7eef2", ink: "#6b3a4e" },
+  blue: { bar: "#1d4e89", soft: "#e7f0f8", ink: "#163a66" },
+  total: { bar: "#143d2b", soft: "#1f6b4a", ink: "#ffffff" },
+} as const;
+
 function SummaryCard({
   label,
   value,
   emphasize,
+  tone = "blue",
 }: {
   label: string;
   value: number;
   emphasize?: boolean;
+  tone?: keyof typeof CARD_TONE;
 }) {
+  const colors = CARD_TONE[emphasize ? "total" : tone];
   return (
     <div
-      className={`rounded-lg border border-(--line) px-3 py-3 ${emphasize ? "bg-(--accent-soft)" : "bg-(--panel)"}`}
+      className="rounded-lg border px-3 py-3"
+      style={{
+        background: colors.soft,
+        color: colors.ink,
+        borderColor: colors.soft,
+      }}
     >
-      <div className="text-xs text-(--muted)">{label}</div>
+      <div
+        className="mb-1 h-1 w-8 rounded-full"
+        style={{ background: colors.bar }}
+      />
+      <div className="text-xs">{label}</div>
       <div
         className={`mt-1 text-lg font-medium tabular-nums ${
-          emphasize && value < 0 ? "text-red-700" : ""
+          emphasize && value < 0 ? "text-red-200" : ""
         }`}
       >
         {formatEur(value)}
@@ -563,14 +612,16 @@ function PctCard({
   hint?: string;
 }) {
   return (
-    <div className="rounded-lg border border-(--line) bg-(--panel) px-3 py-3">
-      <div className="text-xs text-(--muted)">{label}</div>
+    <div
+      className="rounded-lg border px-3 py-3"
+      style={{ background: "#e7f0f8", color: "#163a66", borderColor: "#e7f0f8" }}
+    >
+      <div className="mb-1 h-1 w-8 rounded-full bg-[#1d4e89]" />
+      <div className="text-xs">{label}</div>
       <div className="mt-1 text-lg font-medium tabular-nums">
         {value != null ? formatPct(value) : "—"}
       </div>
-      {hint ? (
-        <div className="mt-1 text-xs text-(--muted)">{hint}</div>
-      ) : null}
+      {hint ? <div className="mt-1 text-xs opacity-80">{hint}</div> : null}
     </div>
   );
 }

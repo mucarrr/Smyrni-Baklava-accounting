@@ -14,6 +14,7 @@ import {
   formatEur,
   formatDateTr,
   formatQty,
+  upperTr,
   todayInputValue,
   currentMonthInput,
 } from "@/lib/utils";
@@ -762,7 +763,7 @@ function StatementBlock({
                   <td className="py-2">{l.productName}</td>
                   <td className="py-2">
                     {l.qty}
-                    {l.unit ? ` ${l.unit}` : ""}
+                    {l.unit ? ` ${upperTr(l.unit)}` : ""}
                   </td>
                   <td className="py-2">{formatEur(l.unitPrice)}</td>
                   <td className="py-2">{formatEur(l.lineTotal)}</td>

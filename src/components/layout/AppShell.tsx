@@ -7,22 +7,21 @@ import { HeaderShare } from "@/components/share/HeaderShare";
 import { cn } from "@/lib/utils";
 
 const links = [
-  { href: "/", label: "Özet" },
-  { href: "/hareketler", label: "Son hareketler" },
-  { href: "/kasa", label: "Kasa" },
-  { href: "/kar-zarar", label: "Kar / zarar" },
-  { href: "/tepsi", label: "Günlük satışlar" },
-  { href: "/tepsi/aylik", label: "Aylık satışlar" },
-
-  { href: "/cari", label: "Cari" },
-  { href: "/cari/hesap-ozeti", label: "Hesap özeti" },
-  { href: "/giderler", label: "Sabit giderler" },
-  { href: "/borclar", label: "Borçlar" },
-  { href: "/alacaklar", label: "Alacaklar" },
-  { href: "/alimlar", label: "Alımlar" },
-  { href: "/stok", label: "Stok" },
-  { href: "/urunler", label: "Ürün / reçete" },
-  { href: "/urunler/maliyet", label: "Ürün maliyeti" },
+  { href: "/", label: "Özet", tone: "bg-[#e7f0f8] text-[#163a66]" },
+  { href: "/hareketler", label: "Son hareketler", tone: "bg-[#e7f0f8] text-[#163a66]" },
+  { href: "/kasa", label: "Kasa", tone: "bg-[#e7f3ec] text-[#143d2b]" },
+  { href: "/kar-zarar", label: "Kar / zarar", tone: "bg-[#e7f3ec] text-[#143d2b]" },
+  { href: "/tepsi", label: "Günlük satışlar", tone: "bg-[#e7f3ec] text-[#143d2b]" },
+  { href: "/tepsi/aylik", label: "Aylık satışlar", tone: "bg-[#e7f3ec] text-[#143d2b]" },
+  { href: "/cari", label: "Cari", tone: "bg-[#e7f0f8] text-[#163a66]" },
+  { href: "/cari/hesap-ozeti", label: "Hesap özeti", tone: "bg-[#e7f0f8] text-[#163a66]" },
+  { href: "/giderler", label: "Sabit giderler", tone: "bg-[#f7eef2] text-[#6b3a4e]" },
+  { href: "/borclar", label: "Borçlar", tone: "bg-[#f7eef2] text-[#6b3a4e]" },
+  { href: "/alacaklar", label: "Alacaklar", tone: "bg-[#e7f3ec] text-[#143d2b]" },
+  { href: "/alimlar", label: "Alımlar", tone: "bg-[#fbf3df] text-[#5c3b08]" },
+  { href: "/stok", label: "Stok", tone: "bg-[#e7f3ec] text-[#143d2b]" },
+  { href: "/urunler", label: "Ürün / reçete", tone: "bg-[#fbf3df] text-[#5c3b08]" },
+  { href: "/urunler/maliyet", label: "Ürün maliyeti", tone: "bg-[#fbf3df] text-[#5c3b08]" },
 ];
 
 export function AppShell({
@@ -62,7 +61,8 @@ export function AppShell({
                 href={l.href}
                 className={cn(
                   "shrink-0 whitespace-nowrap rounded px-2.5 py-1.5 text-sm",
-                  "hover:bg-(--accent-soft) hover:text-(--accent)"
+                  l.tone,
+                  "hover:opacity-80"
                 )}
               >
                 {l.label}

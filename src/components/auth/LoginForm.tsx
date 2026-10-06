@@ -5,6 +5,41 @@ import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { btnPrimary, Field, inputClass, Panel } from "@/components/ui/primitives";
 
+const APP_PREFIXES = [
+  "/hareketler",
+  "/kasa",
+  "/kar-zarar",
+  "/tepsi",
+  "/cari",
+  "/giderler",
+  "/borclar",
+  "/alacaklar",
+  "/alimlar",
+  "/stok",
+  "/urunler",
+];
+
+/** Başka uygulamanın callback’i (/login/therapist vb.) 404 açmasın. */
+function safeNext(raw: string | null): string {
+  if (!raw) return "/";
+  let path = raw;
+  try {
+    if (raw.startsWith("http://") || raw.startsWith("https://")) {
+      const url = new URL(raw);
+      if (url.origin !== window.location.origin) return "/";
+      path = `${url.pathname}${url.search}`;
+    }
+  } catch {
+    return "/";
+  }
+  if (!path.startsWith("/") || path.startsWith("//")) return "/";
+  if (path === "/") return "/";
+  const ok = APP_PREFIXES.some(
+    (prefix) => path === prefix || path.startsWith(`${prefix}/`) || path.startsWith(`${prefix}?`)
+  );
+  return ok ? path : "/";
+}
+
 export function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
@@ -32,7 +67,7 @@ export function LoginForm() {
       );
       return;
     }
-    router.push(params.get("callbackUrl") || "/");
+    router.push(safeNext(params.get("callbackUrl")));
     router.refresh();
   }
 

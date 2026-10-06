@@ -20,7 +20,7 @@ export function formatQty(value: number, unit?: string): string {
   const n = new Intl.NumberFormat("tr-TR", {
     maximumFractionDigits: 3,
   }).format(value);
-  return unit ? `${n} ${unit}` : n;
+  return unit ? `${n} ${upperTr(unit)}` : n;
 }
 
 export function formatDateTr(value: string | Date): string {

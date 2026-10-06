@@ -25,6 +25,23 @@ body {
   font-family: var(--font-sans), system-ui, sans-serif;
 }
 
+.tone-blue th {
+  background-color: #e7f0f8;
+  color: #163a66;
+}
+.tone-green th {
+  background-color: #e7f3ec;
+  color: #143d2b;
+}
+.tone-gold th {
+  background-color: #fbf3df;
+  color: #5c3b08;
+}
+.tone-rose th {
+  background-color: #f7eef2;
+  color: #6b3a4e;
+}
+
 @media print {
   body {
     background: white;
@@ -32,5 +49,11 @@ body {
   * {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+  html:not(.print-store-prices) .store-price-sheet {
+    display: none !important;
+  }
+  html.print-store-prices .catalog-print {
+    display: none !important;
   }
 }

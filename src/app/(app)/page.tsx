@@ -338,26 +338,40 @@ export default async function DashboardPage() {
       ) : null}
 
       <section className="mb-6">
-        <h3 className="mb-2 text-sm font-medium text-(--muted)">Bugün</h3>
+        <h3 className="mb-2 rounded-md bg-[#1f6b4a] px-3 py-2 text-sm font-semibold text-white">
+          Bugün
+        </h3>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Stat label="Ciro (brüt)" value={formatEur(todaySales)} href="/tepsi" />
+          <Stat
+            label="Ciro (brüt)"
+            value={formatEur(todaySales)}
+            href="/tepsi"
+            tone="green"
+          />
           <Stat
             label="Tahsilat"
             value={formatEur(todayCollected)}
             href="/tepsi"
+            tone="blue"
           />
           <Stat
             label="Açık alacak"
             value={formatEur(customerOpen)}
             href="/alacaklar"
+            tone="gold"
           />
-          <Stat label="Açık borç" value={formatEur(borcToplam)} href="/borclar" />
+          <Stat
+            label="Açık borç"
+            value={formatEur(borcToplam)}
+            href="/borclar"
+            tone="rose"
+          />
         </div>
       </section>
 
       <section className="mb-6">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-medium text-(--muted)">
+          <h3 className="rounded-md bg-[#1d4e89] px-3 py-2 text-sm font-semibold text-white">
             Bu ay — {monthLabel}
           </h3>
           <Link
@@ -372,6 +386,7 @@ export default async function DashboardPage() {
             label="Ciro (brüt)"
             value={formatEur(monthSales)}
             href="/tepsi"
+            tone="green"
             hint={
               monthSalesCount
                 ? `${monthSalesCount} satış${
@@ -386,17 +401,20 @@ export default async function DashboardPage() {
             label="Tahsilat"
             value={formatEur(monthCollected)}
             href="/kasa"
+            tone="blue"
           />
           <Stat
             label="Kar / zarar"
             value={formatEur(plKar)}
             href={`/kar-zarar?month=${encodeURIComponent(month)}`}
             emphasize={plKar < 0}
+            tone="total"
           />
           <Stat
             label="Kasa net"
             value={formatEur(kasaNet)}
             href="/kasa"
+            tone="blue"
           />
         </div>
       </section>
@@ -404,7 +422,9 @@ export default async function DashboardPage() {
       <div className="mb-6 grid gap-4 lg:grid-cols-3">
         <Panel>
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h3 className="font-medium">Kar / zarar (brüt)</h3>
+            <h3 className="rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
+              Kar / zarar (brüt)
+            </h3>
             <Link
               href={`/kar-zarar?month=${encodeURIComponent(month)}`}
               className="text-sm text-(--accent) hover:underline"
@@ -423,7 +443,9 @@ export default async function DashboardPage() {
 
         <Panel>
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h3 className="font-medium">Borç / alacak</h3>
+            <h3 className="rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
+              Borç / alacak
+            </h3>
             <div className="flex gap-2 text-sm">
               <Link
                 href="/alacaklar"
@@ -450,7 +472,9 @@ export default async function DashboardPage() {
 
         <Panel>
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h3 className="font-medium">Kasa ({monthLabel})</h3>
+            <h3 className="rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
+              Kasa ({monthLabel})
+            </h3>
             <Link
               href="/kasa"
               className="text-sm text-(--accent) hover:underline"
@@ -476,7 +500,9 @@ export default async function DashboardPage() {
 
       <div className="mb-6 grid gap-4 lg:grid-cols-2">
         <Panel>
-          <h3 className="mb-3 font-medium">Kayıtlar</h3>
+          <h3 className="mb-3 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
+            Kayıtlar
+          </h3>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
             <Row label="Hammadde" value={String(materialCount)} />
             <Row label="Şube" value={String(storeCount)} />
@@ -505,7 +531,9 @@ export default async function DashboardPage() {
 
         <Panel>
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h3 className="font-medium">Son satışlar</h3>
+            <h3 className="rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
+              Son satışlar
+            </h3>
             <Link
               href="/tepsi"
               className="text-sm text-(--accent) hover:underline"
@@ -550,7 +578,9 @@ export default async function DashboardPage() {
       </div>
 
       <Panel>
-        <h3 className="mb-3 font-medium">Hızlı git</h3>
+        <h3 className="mb-3 rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
+          Hızlı git
+        </h3>
         <div className="flex flex-wrap gap-2">
           {shortcuts.map((s) => (
             <Link
@@ -567,42 +597,67 @@ export default async function DashboardPage() {
   );
 }
 
+const STAT_TONE = {
+  gold: { bar: "#9a6412", soft: "#fbf3df", ink: "#5c3b08" },
+  green: { bar: "#1f6b4a", soft: "#e7f3ec", ink: "#143d2b" },
+  blue: { bar: "#1d4e89", soft: "#e7f0f8", ink: "#163a66" },
+  rose: { bar: "#6b3a4e", soft: "#f7eef2", ink: "#6b3a4e" },
+  total: { bar: "#143d2b", soft: "#1f6b4a", ink: "#ffffff" },
+} as const;
+
 function Stat({
   label,
   value,
   href,
   hint,
   emphasize,
+  tone = "blue",
 }: {
   label: string;
   value: string;
   href?: string;
   hint?: string;
   emphasize?: boolean;
+  tone?: keyof typeof STAT_TONE;
 }) {
+  const colors = STAT_TONE[tone];
   const inner = (
     <>
-      <p className="text-xs tracking-wide text-(--muted) uppercase">{label}</p>
+      <div
+        className="mb-2 h-1 w-8 rounded-full"
+        style={{ background: colors.bar }}
+      />
+      <p className="text-xs tracking-wide uppercase">{label}</p>
       <p
         className={`mt-2 font-display text-2xl tabular-nums ${
-          emphasize ? "text-red-700" : ""
+          emphasize ? "text-red-300" : ""
         }`}
       >
         {value}
       </p>
-      {hint ? <p className="mt-1 text-xs text-(--muted)">{hint}</p> : null}
+      {hint ? <p className="mt-1 text-xs opacity-80">{hint}</p> : null}
     </>
+  );
+  const box = (
+    <div
+      className="rounded-lg border px-3 py-3"
+      style={{
+        background: colors.soft,
+        color: colors.ink,
+        borderColor: colors.soft,
+      }}
+    >
+      {inner}
+    </div>
   );
   if (href) {
     return (
-      <Panel className="transition-colors hover:border-(--accent)">
-        <Link href={href} className="block">
-          {inner}
-        </Link>
-      </Panel>
+      <Link href={href} className="block">
+        {box}
+      </Link>
     );
   }
-  return <Panel>{inner}</Panel>;
+  return box;
 }
 
 function Row({

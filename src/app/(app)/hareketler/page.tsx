@@ -53,6 +53,9 @@ export default async function HareketlerPage() {
       ) : null}
 
       <Panel>
+        <div className="mb-3 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
+          Son 100 kayıt
+        </div>
         {items.length === 0 && !error ? (
           <p className="text-sm text-(--muted)">Henüz hareket yok.</p>
         ) : (

@@ -88,10 +88,12 @@ export default function StokDetayPage() {
             </span>
           </p>
 
-          <h3 className="mb-2 text-sm font-medium">Girişler</h3>
+          <h3 className="mb-2 rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
+            Girişler
+          </h3>
           <Panel className="mb-6 overflow-x-auto">
             <table className="w-full min-w-180 text-left text-sm">
-              <thead className="text-(--muted)">
+              <thead className="tone-green">
                 <tr>
                   <th className="pb-2 font-medium">Tarih</th>
                   <th className="pb-2 font-medium">Tür</th>
@@ -158,12 +160,12 @@ export default function StokDetayPage() {
             </table>
           </Panel>
 
-          <h3 className="mb-2 text-sm font-medium">
+          <h3 className="mb-2 rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
             Aylık kullanım (kod bazında)
           </h3>
           <Panel className="overflow-x-auto">
             <table className="w-full min-w-140 text-left text-sm">
-              <thead className="text-(--muted)">
+              <thead className="tone-gold">
                 <tr>
                   <th className="pb-2 font-medium">Ay</th>
                   <th className="pb-2 font-medium">Kod</th>

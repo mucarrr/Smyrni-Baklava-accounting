@@ -9,7 +9,7 @@ import {
   btnPrimary,
   btnGhost,
 } from "@/components/ui/primitives";
-import { formatEur } from "@/lib/utils";
+import { formatEur, upperTr } from "@/lib/utils";
 import { grossFromNet } from "@/lib/vat";
 import { useRegisterShare } from "@/components/share/ShareContext";
 import { readJsonBody } from "@/lib/http";
@@ -33,6 +33,19 @@ const PRODUCT_CATEGORY_OPTIONS = [
   "TİCARİ MALLAR",
 ] as const;
 
+const CATEGORY_TONE: Record<string, { bar: string; soft: string; ink: string }> = {
+  BAKLAVA: { bar: "#9a6412", soft: "#fbf3df", ink: "#5c3b08" },
+  LOKUM: { bar: "#6b3a4e", soft: "#f7eef2", ink: "#6b3a4e" },
+  "SÜTLÜ TATLILAR": { bar: "#1d4e89", soft: "#e7f0f8", ink: "#163a66" },
+  DONDURMA: { bar: "#1f6b4a", soft: "#e7f3ec", ink: "#143d2b" },
+  ÇIKOLATA: { bar: "#6b3f24", soft: "#f6efe6", ink: "#4a2c16" },
+  "TİCARİ MALLAR": { bar: "#3d4a57", soft: "#eef1f4", ink: "#24303a" },
+};
+
+function categoryTone(category: string) {
+  return CATEGORY_TONE[category] ?? CATEGORY_TONE["TİCARİ MALLAR"];
+}
+
 type Material = { _id: string; name: string; unit: string };
 type Product = {
   _id: string;
@@ -48,6 +61,14 @@ type Recipe = {
   productId: string;
   wastePercent?: number;
   lines: RecipeLine[];
+};
+type StorePriceRow = {
+  productId: string;
+  name: string;
+  category: string;
+  unit: string;
+  unitPrice: number;
+  stores?: string;
 };
 
 function emptyLine(): RecipeLine {
@@ -78,11 +99,13 @@ export default function UrunlerPage() {
     vatRate: 0.13,
   });
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [storePrices, setStorePrices] = useState<StorePriceRow[]>([]);
 
   async function load() {
-    const [p, m] = await Promise.all([
+    const [p, m, storeRes] = await Promise.all([
       fetch("/api/products").then((r) => readJsonBody(r)),
       fetch("/api/materials").then((r) => readJsonBody<Material[]>(r)),
+      fetch("/api/price-list/stores").then((r) => readJsonBody(r)),
     ]);
     const pData = (p ?? {}) as { products?: Product[]; recipes?: Recipe[] };
     setProducts(pData.products ?? []);
@@ -97,6 +120,14 @@ export default function UrunlerPage() {
       }))
     );
     setMaterials(m ?? []);
+    const lists =
+      storeRes &&
+      typeof storeRes === "object" &&
+      "prices" in storeRes &&
+      Array.isArray(storeRes.prices)
+        ? (storeRes.prices as StorePriceRow[])
+        : [];
+    setStorePrices(lists);
   }
 
   useEffect(() => {
@@ -303,7 +334,7 @@ export default function UrunlerPage() {
             "",
             ...productsSorted.map((p) => {
               const vat = p.vatRate ?? 0.13;
-              return `${p.category} · ${p.name} (${p.unit}) · net ${formatEur(p.defaultSalePrice)} · brüt ${formatEur(grossFromNet(p.defaultSalePrice, vat))}`;
+              return `${p.category} · ${p.name} (${upperTr(p.unit)}) · net ${formatEur(p.defaultSalePrice)} · brüt ${formatEur(grossFromNet(p.defaultSalePrice, vat))}`;
             }),
           ].join("\n"),
         }
@@ -329,11 +360,16 @@ export default function UrunlerPage() {
         />
       </div>
 
-      <div className="mb-4 hidden print:block">
-        <h1 className="text-xl font-semibold">Smyrni — Ürün listesi (fiyatlar)</h1>
-        <p className="mt-1 text-sm">
-          {new Date().toLocaleDateString("tr-TR")} · fiyatlar KDV hariç / dahil
-        </p>
+      <div className="catalog-print mb-3 hidden items-end justify-between border-b-2 border-[#1d4e89] pb-2 print:flex">
+        <div>
+          <p className="text-[10px] font-medium tracking-[0.14em] text-[#1d4e89]">
+            SMYRNI
+          </p>
+          <h1 className="text-lg leading-tight font-semibold">Ürün listesi</h1>
+          <p className="text-xs text-[#5a6a60]">
+            {new Date().toLocaleDateString("tr-TR")} · fiyatlar KDV hariç / dahil
+          </p>
+        </div>
       </div>
 
       {msg ? (
@@ -378,7 +414,7 @@ export default function UrunlerPage() {
                 >
                   {PRODUCT_UNIT_OPTIONS.map((u) => (
                     <option key={u} value={u}>
-                      {u}
+                      {upperTr(u)}
                     </option>
                   ))}
                 </select>
@@ -487,7 +523,7 @@ export default function UrunlerPage() {
                           m._id !== line.materialId;
                         return (
                           <option key={m._id} value={m._id} disabled={taken}>
-                            {m.name} ({m.unit})
+                            {m.name} ({upperTr(m.unit)})
                           </option>
                         );
                       })}
@@ -544,18 +580,18 @@ export default function UrunlerPage() {
         </Panel>
       </div>
 
-      <Panel className="mt-4 overflow-x-auto print:mt-0 print:border print:p-2">
+      <Panel className="catalog-print mt-4 overflow-x-auto print:mt-0 print:border print:p-2">
         <table className="w-full text-left text-sm">
-          <thead className="text-(--muted)">
-            <tr>
-              <th className="pb-2">Kategori</th>
-              <th className="pb-2">Ürün</th>
-              <th className="pb-2">Birim</th>
-              <th className="pb-2">Net</th>
-              <th className="pb-2">KDV</th>
-              <th className="pb-2">Brüt</th>
-              <th className="pb-2 print:hidden">Reçete</th>
-              <th className="pb-2 w-28 print:hidden" />
+          <thead>
+            <tr className="bg-[#1d4e89] text-white">
+              <th className="px-2 py-1.5 font-medium">Kategori</th>
+              <th className="px-2 py-1.5 font-medium">Ürün</th>
+              <th className="px-2 py-1.5 font-medium">Birim</th>
+              <th className="px-2 py-1.5 font-medium">Net</th>
+              <th className="px-2 py-1.5 font-medium">KDV</th>
+              <th className="px-2 py-1.5 font-medium">Brüt</th>
+              <th className="px-2 py-1.5 font-medium print:hidden">Reçete</th>
+              <th className="w-28 px-2 py-1.5 print:hidden" />
             </tr>
           </thead>
           <tbody>
@@ -570,9 +606,17 @@ export default function UrunlerPage() {
               const net = isEditing
                 ? Number(editDraft.defaultSalePrice || 0)
                 : p.defaultSalePrice;
+              const tone = categoryTone(isEditing ? editDraft.category : p.category);
               return (
-                <tr key={p._id} className="border-t border-(--line)">
-                  <td className="py-2 align-middle">
+                <tr
+                  key={p._id}
+                  className="border-t border-(--line)"
+                  style={isEditing ? undefined : { background: tone.soft }}
+                >
+                  <td
+                    className="px-2 py-2 align-middle font-medium text-white"
+                    style={{ background: tone.bar }}
+                  >
                     {isEditing ? (
                       <select
                         className={inputClass}
@@ -628,17 +672,17 @@ export default function UrunlerPage() {
                           ? null
                           : (
                               <option value={editDraft.unit}>
-                                {editDraft.unit}
+                                {upperTr(editDraft.unit)}
                               </option>
                             )}
                         {PRODUCT_UNIT_OPTIONS.map((u) => (
                           <option key={u} value={u}>
-                            {u}
+                            {upperTr(u)}
                           </option>
                         ))}
                       </select>
                     ) : (
-                      p.unit
+                      upperTr(p.unit)
                     )}
                   </td>
                   <td className="py-2 align-middle">
@@ -690,7 +734,7 @@ export default function UrunlerPage() {
                             (l) =>
                               `${matName(l.materialId)} ${l.qty}${
                                 matUnit(l.materialId)
-                                  ? ` ${matUnit(l.materialId)}`
+                                  ? ` ${upperTr(matUnit(l.materialId))}`
                                   : ""
                               }`
                           )
@@ -751,6 +795,104 @@ export default function UrunlerPage() {
           </tbody>
         </table>
       </Panel>
+
+      <div className="store-price-sheet">
+      <div className="mb-3 hidden items-end justify-between border-b-2 border-[#1f6b4a] pb-2 print:flex">
+        <div>
+          <p className="text-[10px] font-medium tracking-[0.14em] text-[#1f6b4a]">
+            SMYRNI
+          </p>
+          <h1 className="text-lg font-semibold">Şube alış fiyatları</h1>
+          <p className="text-xs text-[#5a6a60]">
+            {new Date().toLocaleDateString("tr-TR")} · net birim, KDV hariç · aynı
+            ürün bir kez
+          </p>
+        </div>
+      </div>
+      <Panel className="mt-4 overflow-x-auto print:mt-0 print:border print:p-2">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <h3 className="rounded-md bg-[#1f6b4a] px-3 py-2 text-sm font-semibold text-white">
+            Şube fiyatları
+          </h3>
+          <button
+            type="button"
+            className={`${btnGhost} print:hidden`}
+            onClick={printStorePrices}
+            disabled={storePrices.length === 0}
+          >
+            Şube fiyatları PDF
+          </button>
+        </div>
+        <p className="mb-3 text-xs text-(--muted) print:hidden">
+          Şubelerin ortak son net birim fiyatı. Aynı ürün bir kez yazar. KDV hariç.
+        </p>
+        {storePrices.length ? (
+          <table className="w-full text-left text-sm">
+            <thead className="bg-[#e7f3ec] text-[#143d2b]">
+              <tr>
+                <th className="px-2 py-1.5 font-medium">Kategori</th>
+                <th className="px-2 py-1.5 font-medium">Ürün</th>
+                <th className="px-2 py-1.5 font-medium">Birim</th>
+                <th className="px-2 py-1.5 text-right font-medium">Net fiyat</th>
+              </tr>
+            </thead>
+            <tbody>
+              {storePrices.map((row, i) => {
+                const showCategory =
+                  i === 0 || storePrices[i - 1]?.category !== row.category;
+                const tone = categoryTone(row.category);
+                return (
+                  <tr
+                    key={`${row.productId}-${row.unitPrice}`}
+                    className="border-t border-(--line)"
+                    style={{ background: tone.soft }}
+                  >
+                    <td
+                      className="px-2 py-1.5 font-semibold"
+                      style={
+                        showCategory
+                          ? { background: tone.bar, color: "#fff" }
+                          : { color: tone.ink }
+                      }
+                    >
+                      {showCategory ? row.category : ""}
+                    </td>
+                    <td className="py-1.5">
+                      {row.name}
+                      {row.stores ? (
+                        <span className="ml-2 text-xs text-(--muted)">
+                          {row.stores}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="py-1.5">
+                      {row.unit ? upperTr(row.unit) : "—"}
+                    </td>
+                    <td className="py-1.5 text-right tabular-nums">
+                      {formatEur(row.unitPrice)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : (
+          <p className="text-sm text-(--muted)">
+            Şube satışından gelen fiyat yok.
+          </p>
+        )}
+      </Panel>
+      </div>
     </div>
   );
+}
+
+function printStorePrices() {
+  document.documentElement.classList.add("print-store-prices");
+  const done = () => {
+    document.documentElement.classList.remove("print-store-prices");
+    window.removeEventListener("afterprint", done);
+  };
+  window.addEventListener("afterprint", done);
+  window.print();
 }
