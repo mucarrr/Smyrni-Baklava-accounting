@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -16,6 +16,7 @@ import {
   formatQty,
   currentMonthInput,
 } from "@/lib/utils";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { useRegisterShare } from "@/components/share/ShareContext";
 import { readJsonBody, jsonErrorMessage } from "@/lib/http";
 
@@ -183,6 +184,17 @@ function ReportBody() {
 
   const categories = report?.filters.categories ?? [];
   const parties = report?.filters.parties ?? [];
+  const partyOptions = useMemo(
+    () => [
+      { value: "", label: "Tümü" },
+      ...parties.map((p) => ({
+        value: p._id,
+        label: `${p.name} (${p.typeLabel})`,
+        keywords: `${p.name} ${p.typeLabel}`,
+      })),
+    ],
+    [parties]
+  );
 
   return (
     <div>
@@ -215,18 +227,15 @@ function ReportBody() {
                 </select>
               </Field>
               <Field label="Cari / şube">
-                <select
-                  className={`${inputClass} min-w-48`}
-                  value={partyId}
-                  onChange={(e) => onPartyChange(e.target.value)}
-                >
-                  <option value="">Tümü</option>
-                  {parties.map((p) => (
-                    <option key={p._id} value={p._id}>
-                      {p.name} ({p.typeLabel})
-                    </option>
-                  ))}
-                </select>
+                <div className="min-w-64">
+                  <SearchableSelect
+                    value={partyId}
+                    onChange={onPartyChange}
+                    options={partyOptions}
+                    placeholder="Harf yaz, cari süzülür"
+                    emptyText="Eşleşen cari yok"
+                  />
+                </div>
               </Field>
               <button
                 type="button"

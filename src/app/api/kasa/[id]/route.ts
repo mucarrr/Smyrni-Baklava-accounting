@@ -27,9 +27,14 @@ function isManualPayment(item: {
   purchaseId?: unknown;
   expenseId?: unknown;
   saleId?: unknown;
+  salaryAdvance?: boolean;
 }) {
   return (
-    !item.isOpening && !item.purchaseId && !item.expenseId && !item.saleId
+    !item.isOpening &&
+    !item.salaryAdvance &&
+    !item.purchaseId &&
+    !item.expenseId &&
+    !item.saleId
   );
 }
 

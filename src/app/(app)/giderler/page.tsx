@@ -20,6 +20,7 @@ import {
 } from "@/lib/utils";
 import { grossFromNet, roundMoney, vatAmount } from "@/lib/vat";
 import { readJsonBody, jsonErrorMessage } from "@/lib/http";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 
 const CATEGORIES = [
   "kira",
@@ -224,6 +225,34 @@ export default function GiderlerPage() {
         ),
     [items]
   );
+
+  const payOptions = useMemo(() => {
+    const expenseOptions = openExpenses.map((e) => ({
+      value: e._id,
+      label: `${formatDateTr(e.date)} · ${upperTr(e.category)}${
+        e.description ? ` · ${e.description}` : ""
+      } · kalan ${formatEur(e.remaining)}`,
+      keywords: `${e.category} ${e.description ?? ""}`,
+    }));
+    const openSalaryKeys = new Set(
+      openExpenses
+        .map((e) => e.recurringKey || "")
+        .filter((key) => key.startsWith("salary:"))
+    );
+    const advanceOptions = templates
+      .filter((t) => t.source === "salary" && !openSalaryKeys.has(t._id))
+      .map((t) => {
+        const credit = t.salaryCredit ?? 0;
+        return {
+          value: `advance:${t._id.slice("salary:".length)}`,
+          label: `${t.category} · avans${
+            credit > 0.0001 ? ` · birikmiş ${formatEur(credit)}` : ""
+          }`,
+          keywords: `${t.category} avans maaş`,
+        };
+      });
+    return [...expenseOptions, ...advanceOptions];
+  }, [openExpenses, templates]);
 
   const openDebtTotal = useMemo(
     () => roundMoney(openExpenses.reduce((s, e) => s + e.remaining, 0)),
@@ -476,7 +505,10 @@ export default function GiderlerPage() {
 
   async function submitPayment(e: React.FormEvent) {
     e.preventDefault();
-    if (!payExpenseId || !selectedPay) {
+    const advancePartyId = payExpenseId.startsWith("advance:")
+      ? payExpenseId.slice("advance:".length)
+      : "";
+    if (!payExpenseId || (!advancePartyId && !selectedPay)) {
       setMsgError(true);
       setMsg("Ödeme için gider seç");
       return;
@@ -487,8 +519,8 @@ export default function GiderlerPage() {
       setMsg("Ödeme tutarı zorunlu");
       return;
     }
-    const isSalary = isStaffSalary(selectedPay);
-    if (!isSalary && amount > selectedPay.remaining + 0.0001) {
+    const isSalary = selectedPay ? isStaffSalary(selectedPay) : false;
+    if (selectedPay && !isSalary && amount > selectedPay.remaining + 0.0001) {
       setMsgError(true);
       setMsg(
         `Kalan borçtan fazla olamaz (${formatEur(selectedPay.remaining)})`
@@ -496,15 +528,20 @@ export default function GiderlerPage() {
       return;
     }
     setPayBusy(true);
-    const res = await fetch(`/api/expenses/${payExpenseId}/payments`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        amount,
-        date: dateInputToIso(payDate),
-        method: payMethod,
-      }),
-    });
+    const res = await fetch(
+      advancePartyId
+        ? `/api/parties/${advancePartyId}/salary-advance`
+        : `/api/expenses/${payExpenseId}/payments`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount,
+          date: dateInputToIso(payDate),
+          method: payMethod,
+        }),
+      }
+    );
     const data = await readJsonBody<{
       error?: string;
       expense?: ExpenseRow;
@@ -526,6 +563,7 @@ export default function GiderlerPage() {
     setPayAmount("");
     setPayDate(todayInputValue());
     setPayMethod("bank");
+    if (advancePartyId) setPayExpenseId("");
     const updated = data?.expense;
     if (updated) {
       const total = grossFromNet(updated.amountNet, updated.vatRate);
@@ -533,6 +571,7 @@ export default function GiderlerPage() {
       if (rem <= 0.0001) setPayExpenseId("");
     }
     load();
+    if (advancePartyId) loadTemplates();
   }
 
   return (
@@ -557,107 +596,6 @@ export default function GiderlerPage() {
           {msg}
         </p>
       ) : null}
-
-      <Panel className="mb-4">
-        <h3 className="mb-1 rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
-          Açılış bakiyesi (geçmiş borç)
-        </h3>
-        <p className="mb-3 text-sm text-(--muted)">
-          Elektrik, kira vb. sisteme geçmeden önceki açık borçlar. Kar-zarara
-          yazılmaz; borç ve ödemeye girer.
-        </p>
-        <form
-          onSubmit={submitOpening}
-          className="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
-        >
-          <Field label="Kategori">
-            <select
-              className={inputClass}
-              value={openCategory}
-              onChange={(e) => {
-                setOpenCategory(e.target.value);
-                if (e.target.value !== NEW_CATEGORY) setOpenCustomCategory("");
-              }}
-              required
-            >
-              {categoryOptions
-                .filter((c) => c.toLowerCase() !== "maaş")
-                .map((c) => (
-                  <option key={c} value={c}>
-                    {upperTr(c)}
-                  </option>
-                ))}
-              <option value={NEW_CATEGORY}>+ Yeni kategori…</option>
-            </select>
-          </Field>
-          {openCategory === NEW_CATEGORY ? (
-            <Field label="Yeni kategori adı">
-              <input
-                className={inputClass}
-                value={openCustomCategory}
-                onChange={(e) => setOpenCustomCategory(upperTr(e.target.value))}
-                placeholder="örn. reklam"
-                required
-              />
-            </Field>
-          ) : null}
-          <Field label="Tarih">
-            <input
-              className={inputClass}
-              type="date"
-              value={openDate}
-              onChange={(e) => setOpenDate(e.target.value)}
-              required
-            />
-          </Field>
-          <Field label="Borç tutarı (EUR)">
-            <input
-              className={inputClass}
-              type="number"
-              step="any"
-              min="0"
-              value={openAmount}
-              onChange={(e) => setOpenAmount(e.target.value)}
-              required
-            />
-          </Field>
-          <Field label="Peşin ödeme (opsiyonel)">
-            <input
-              className={inputClass}
-              type="number"
-              step="any"
-              min="0"
-              value={openPaid}
-              onChange={(e) => setOpenPaid(e.target.value)}
-              placeholder="0"
-            />
-          </Field>
-          <Field label="Ödeme yöntemi">
-            <select
-              className={inputClass}
-              value={openPayMethod}
-              onChange={(e) => setOpenPayMethod(e.target.value)}
-              disabled={!(Number(openPaid) > 0)}
-            >
-              <option value="cash">Nakit</option>
-              <option value="bank">Banka</option>
-            </select>
-          </Field>
-          <Field label="Not">
-            <input
-              className={inputClass}
-              value={openNote}
-              onChange={(e) => setOpenNote(e.target.value)}
-              placeholder="Açılış borcu"
-            />
-          </Field>
-          <div className="flex items-end lg:col-span-3">
-            <button className={btnPrimary} type="submit" disabled={openBusy}>
-              {openBusy ? "Kaydediliyor…" : "Açılış borcunu kaydet"}
-            </button>
-          </div>
-        </form>
-      </Panel>
 
       <Panel className="mb-4">
         <h3 className="mb-3 rounded-md bg-[#6b3a4e] px-3 py-1.5 text-sm font-semibold text-white">
@@ -801,34 +739,33 @@ export default function GiderlerPage() {
           Ödeme
         </h3>
         <p className="mb-3 text-sm text-(--muted)">
-          Açık gider borcuna tarih, tutar ve ödeme yöntemi gir.
+          Açık gider borcuna tarih, tutar ve ödeme yöntemi gir. Maaş borcu
+          yokken personel avansı da buradan; sonraki maaştan düşer.
         </p>
-        {openExpenses.length ? (
+        {payOptions.length ? (
           <form
             onSubmit={submitPayment}
             className="grid gap-3 md:grid-cols-2 lg:grid-cols-5"
           >
             <Field label="Gider">
-              <select
-                className={inputClass}
+              <SearchableSelect
                 value={payExpenseId}
-                onChange={(e) => {
-                  setPayExpenseId(e.target.value);
-                  const row = openExpenses.find((x) => x._id === e.target.value);
+                onChange={(id) => {
+                  setPayExpenseId(id);
+                  if (id.startsWith("advance:")) {
+                    setPayAmount("");
+                    setPayMethod("bank");
+                    return;
+                  }
+                  const row = openExpenses.find((x) => x._id === id);
                   setPayAmount(row ? String(row.remaining) : "");
                   if (row?.method) setPayMethod(row.method);
                 }}
+                options={payOptions}
+                placeholder="Harf yaz, gider süzülür"
+                emptyText="Eşleşen gider yok"
                 required
-              >
-                <option value="">Seç</option>
-                {openExpenses.map((e) => (
-                  <option key={e._id} value={e._id}>
-                    {formatDateTr(e.date)} · {upperTr(e.category)}
-                    {e.description ? ` · ${e.description}` : ""} · kalan{" "}
-                    {formatEur(e.remaining)}
-                  </option>
-                ))}
-              </select>
+              />
             </Field>
             <Field label="Ödeme tarihi">
               <input
@@ -841,11 +778,13 @@ export default function GiderlerPage() {
             </Field>
             <Field
               label={
-                selectedPay
-                  ? isStaffSalary(selectedPay)
-                    ? `Tutar (kalan ${formatEur(selectedPay.remaining)}, fazlası sonraki maaşa)`
-                    : `Tutar (kalan ${formatEur(selectedPay.remaining)})`
-                  : "Tutar"
+                payExpenseId.startsWith("advance:")
+                  ? "Tutar (avans, sonraki maaştan düşer)"
+                  : selectedPay
+                    ? isStaffSalary(selectedPay)
+                      ? `Tutar (kalan ${formatEur(selectedPay.remaining)}, fazlası sonraki maaşa)`
+                      : `Tutar (kalan ${formatEur(selectedPay.remaining)})`
+                    : "Tutar"
               }
             >
               <input
@@ -1209,6 +1148,107 @@ export default function GiderlerPage() {
             ) : null}
           </tbody>
         </table>
+      </Panel>
+
+      <Panel className="mt-4">
+        <h3 className="mb-1 rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
+          Açılış bakiyesi (geçmiş borç)
+        </h3>
+        <p className="mb-3 text-sm text-(--muted)">
+          Elektrik, kira vb. sisteme geçmeden önceki açık borçlar. Kar-zarara
+          yazılmaz; borç ve ödemeye girer.
+        </p>
+        <form
+          onSubmit={submitOpening}
+          className="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
+        >
+          <Field label="Kategori">
+            <select
+              className={inputClass}
+              value={openCategory}
+              onChange={(e) => {
+                setOpenCategory(e.target.value);
+                if (e.target.value !== NEW_CATEGORY) setOpenCustomCategory("");
+              }}
+              required
+            >
+              {categoryOptions
+                .filter((c) => c.toLowerCase() !== "maaş")
+                .map((c) => (
+                  <option key={c} value={c}>
+                    {upperTr(c)}
+                  </option>
+                ))}
+              <option value={NEW_CATEGORY}>+ Yeni kategori…</option>
+            </select>
+          </Field>
+          {openCategory === NEW_CATEGORY ? (
+            <Field label="Yeni kategori adı">
+              <input
+                className={inputClass}
+                value={openCustomCategory}
+                onChange={(e) => setOpenCustomCategory(upperTr(e.target.value))}
+                placeholder="örn. reklam"
+                required
+              />
+            </Field>
+          ) : null}
+          <Field label="Tarih">
+            <input
+              className={inputClass}
+              type="date"
+              value={openDate}
+              onChange={(e) => setOpenDate(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Borç tutarı (EUR)">
+            <input
+              className={inputClass}
+              type="number"
+              step="any"
+              min="0"
+              value={openAmount}
+              onChange={(e) => setOpenAmount(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Peşin ödeme (opsiyonel)">
+            <input
+              className={inputClass}
+              type="number"
+              step="any"
+              min="0"
+              value={openPaid}
+              onChange={(e) => setOpenPaid(e.target.value)}
+              placeholder="0"
+            />
+          </Field>
+          <Field label="Ödeme yöntemi">
+            <select
+              className={inputClass}
+              value={openPayMethod}
+              onChange={(e) => setOpenPayMethod(e.target.value)}
+              disabled={!(Number(openPaid) > 0)}
+            >
+              <option value="cash">Nakit</option>
+              <option value="bank">Banka</option>
+            </select>
+          </Field>
+          <Field label="Not">
+            <input
+              className={inputClass}
+              value={openNote}
+              onChange={(e) => setOpenNote(e.target.value)}
+              placeholder="Açılış borcu"
+            />
+          </Field>
+          <div className="flex items-end lg:col-span-3">
+            <button className={btnPrimary} type="submit" disabled={openBusy}>
+              {openBusy ? "Kaydediliyor…" : "Açılış borcunu kaydet"}
+            </button>
+          </div>
+        </form>
       </Panel>
     </div>
   );

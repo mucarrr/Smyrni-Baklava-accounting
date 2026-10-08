@@ -419,205 +419,6 @@ export default function BorclarPage() {
         <p className="text-sm text-(--muted) print:hidden">Yükleniyor…</p>
       ) : null}
 
-      <Panel className="mb-4 print:hidden">
-        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
-            {editingId ? "Açılış borcu düzenle" : "Açılış borcu"}
-          </h3>
-          {editingId ? (
-            <button type="button" className={btnGhost} onClick={resetForm}>
-              İptal
-            </button>
-          ) : null}
-        </div>
-        <p className="mb-3 text-sm text-(--muted)">
-          Sisteme geçmeden önceki açık borçlar. Stok / kar-zarara yazılmaz;
-          borç listesine ve ödemeye girer.
-        </p>
-        <form
-          onSubmit={submitOpening}
-          className="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
-        >
-          <Field label="Tür">
-            <select
-              className={inputClass}
-              value={kind}
-              onChange={(e) => {
-                setKind(
-                  e.target.value as
-                    | "supplier"
-                    | "person"
-                    | "staff"
-                    | "expense"
-                );
-                setPartyId("");
-              }}
-              disabled={Boolean(editingId)}
-            >
-              <option value="supplier">Tedarikçi</option>
-              <option value="person">Şahıs</option>
-              <option value="staff">Personel</option>
-              <option value="expense">Sabit gider</option>
-            </select>
-          </Field>
-          {kind === "supplier" || kind === "person" ? (
-            <Field label={kind === "person" ? "Şahıs" : "Tedarikçi"}>
-              <select
-                className={inputClass}
-                value={partyId}
-                onChange={(e) => setPartyId(e.target.value)}
-                required
-              >
-                <option value="">Seç</option>
-                {suppliers
-                  .filter((s) =>
-                    kind === "person"
-                      ? s.type === "person"
-                      : s.type === "supplier"
-                  )
-                  .map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {s.name}
-                    </option>
-                  ))}
-              </select>
-            </Field>
-          ) : kind === "staff" ? (
-            <Field label="Personel">
-              <select
-                className={inputClass}
-                value={partyId}
-                onChange={(e) => setPartyId(e.target.value)}
-                required
-              >
-                <option value="">Seç</option>
-                {staffParties.map((s) => (
-                  <option key={s._id} value={s._id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          ) : (
-            <Field label="Kategori">
-              <select
-                className={inputClass}
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                required
-              >
-                {[
-                  "kira",
-                  "elektrik",
-                  "su",
-                  "doğalgaz",
-                  "internet",
-                  "telefon",
-                  "sigorta",
-                  "bakım",
-                  "temizlik",
-                  "muhasebe",
-                  "vergi",
-                  "demirbaş",
-                  "EXTRA",
-                  "EFKA",
-                  "diğer",
-                ].map((c) => (
-                  <option key={c} value={c}>
-                    {upperTr(c)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
-          <Field label="Tarih">
-            <input
-              className={inputClass}
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              required
-            />
-          </Field>
-          <Field label="Tutar (EUR)">
-            <input
-              className={inputClass}
-              type="number"
-              step="any"
-              min="0"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              required
-            />
-          </Field>
-          <Field label="Peşin ödeme (opsiyonel)">
-            <input
-              className={inputClass}
-              type="number"
-              step="any"
-              min="0"
-              value={paidAmount}
-              onChange={(e) => setPaidAmount(e.target.value)}
-              placeholder="0"
-            />
-          </Field>
-          <Field label="Ödeme yöntemi">
-            <select
-              className={inputClass}
-              value={payMethod}
-              onChange={(e) => setPayMethod(e.target.value)}
-              disabled={!(Number(paidAmount) > 0)}
-            >
-              <option value="cash">Nakit</option>
-              <option value="bank">Banka</option>
-            </select>
-          </Field>
-          <Field label="Not">
-            <input
-              className={inputClass}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Açılış borcu"
-            />
-          </Field>
-          <div className="lg:col-span-3">
-            <button className={btnPrimary} type="submit" disabled={busy}>
-              {busy
-                ? "Kaydediliyor…"
-                : editingId
-                  ? "Güncelle"
-                  : "Açılış borcunu kaydet"}
-            </button>
-            {kind === "supplier" &&
-            !suppliers.some((s) => s.type === "supplier") ? (
-              <p className="mt-2 text-sm text-amber-700">
-                Önce <Link href="/cari" className="underline">Cari</Link>
-                ’den tedarikçi ekle.
-              </p>
-            ) : null}
-            {kind === "person" &&
-            !suppliers.some((s) => s.type === "person") ? (
-              <p className="mt-2 text-sm text-amber-700">
-                Önce <Link href="/cari" className="underline">Cari</Link>
-                ’den şahıs ekle.
-              </p>
-            ) : null}
-            {kind === "staff" ? (
-              <p className="mt-2 text-sm text-(--muted)">
-                Eski personelin açık borcu buradan. Cari’de aylık maaşı boş
-                bırak; tutar girilirse her ay maaş yazılır.
-              </p>
-            ) : null}
-            {kind === "staff" && !staffParties.length ? (
-              <p className="mt-2 text-sm text-amber-700">
-                Önce <Link href="/cari" className="underline">Cari</Link>
-                ’den personel ekle.
-              </p>
-            ) : null}
-          </div>
-        </form>
-      </Panel>
-
       {data ? (
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 print:hidden">
@@ -1141,6 +942,206 @@ export default function BorclarPage() {
           </div>
         </div>
       ) : null}
+
+      <Panel className="mt-4 print:hidden">
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
+            {editingId ? "Açılış borcu düzenle" : "Açılış borcu"}
+          </h3>
+          {editingId ? (
+            <button type="button" className={btnGhost} onClick={resetForm}>
+              İptal
+            </button>
+          ) : null}
+        </div>
+        <p className="mb-3 text-sm text-(--muted)">
+          Sisteme geçmeden önceki açık borçlar. Stok / kar-zarara yazılmaz;
+          borç listesine ve ödemeye girer.
+        </p>
+        <form
+          onSubmit={submitOpening}
+          className="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
+        >
+          <Field label="Tür">
+            <select
+              className={inputClass}
+              value={kind}
+              onChange={(e) => {
+                setKind(
+                  e.target.value as
+                    | "supplier"
+                    | "person"
+                    | "staff"
+                    | "expense"
+                );
+                setPartyId("");
+              }}
+              disabled={Boolean(editingId)}
+            >
+              <option value="supplier">Tedarikçi</option>
+              <option value="person">Şahıs</option>
+              <option value="staff">Personel</option>
+              <option value="expense">Sabit gider</option>
+            </select>
+          </Field>
+          {kind === "supplier" || kind === "person" ? (
+            <Field label={kind === "person" ? "Şahıs" : "Tedarikçi"}>
+              <select
+                className={inputClass}
+                value={partyId}
+                onChange={(e) => setPartyId(e.target.value)}
+                required
+              >
+                <option value="">Seç</option>
+                {suppliers
+                  .filter((s) =>
+                    kind === "person"
+                      ? s.type === "person"
+                      : s.type === "supplier"
+                  )
+                  .map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.name}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+          ) : kind === "staff" ? (
+            <Field label="Personel">
+              <select
+                className={inputClass}
+                value={partyId}
+                onChange={(e) => setPartyId(e.target.value)}
+                required
+              >
+                <option value="">Seç</option>
+                {staffParties.map((s) => (
+                  <option key={s._id} value={s._id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : (
+            <Field label="Kategori">
+              <select
+                className={inputClass}
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                required
+              >
+                {[
+                  "kira",
+                  "elektrik",
+                  "su",
+                  "doğalgaz",
+                  "internet",
+                  "telefon",
+                  "sigorta",
+                  "bakım",
+                  "temizlik",
+                  "muhasebe",
+                  "vergi",
+                  "demirbaş",
+                  "EXTRA",
+                  "EFKA",
+                  "diğer",
+                ].map((c) => (
+                  <option key={c} value={c}>
+                    {upperTr(c)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          <Field label="Tarih">
+            <input
+              className={inputClass}
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Tutar (EUR)">
+            <input
+              className={inputClass}
+              type="number"
+              step="any"
+              min="0"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Peşin ödeme (opsiyonel)">
+            <input
+              className={inputClass}
+              type="number"
+              step="any"
+              min="0"
+              value={paidAmount}
+              onChange={(e) => setPaidAmount(e.target.value)}
+              placeholder="0"
+            />
+          </Field>
+          <Field label="Ödeme yöntemi">
+            <select
+              className={inputClass}
+              value={payMethod}
+              onChange={(e) => setPayMethod(e.target.value)}
+              disabled={!(Number(paidAmount) > 0)}
+            >
+              <option value="cash">Nakit</option>
+              <option value="bank">Banka</option>
+            </select>
+          </Field>
+          <Field label="Not">
+            <input
+              className={inputClass}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Açılış borcu"
+            />
+          </Field>
+          <div className="lg:col-span-3">
+            <button className={btnPrimary} type="submit" disabled={busy}>
+              {busy
+                ? "Kaydediliyor…"
+                : editingId
+                  ? "Güncelle"
+                  : "Açılış borcunu kaydet"}
+            </button>
+            {kind === "supplier" &&
+            !suppliers.some((s) => s.type === "supplier") ? (
+              <p className="mt-2 text-sm text-amber-700">
+                Önce <Link href="/cari" className="underline">Cari</Link>
+                ’den tedarikçi ekle.
+              </p>
+            ) : null}
+            {kind === "person" &&
+            !suppliers.some((s) => s.type === "person") ? (
+              <p className="mt-2 text-sm text-amber-700">
+                Önce <Link href="/cari" className="underline">Cari</Link>
+                ’den şahıs ekle.
+              </p>
+            ) : null}
+            {kind === "staff" ? (
+              <p className="mt-2 text-sm text-(--muted)">
+                Eski personelin açık borcu buradan. Cari’de aylık maaşı boş
+                bırak; tutar girilirse her ay maaş yazılır.
+              </p>
+            ) : null}
+            {kind === "staff" && !staffParties.length ? (
+              <p className="mt-2 text-sm text-amber-700">
+                Önce <Link href="/cari" className="underline">Cari</Link>
+                ’den personel ekle.
+              </p>
+            ) : null}
+          </div>
+        </form>
+      </Panel>
+
     </div>
   );
 }

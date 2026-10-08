@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
-import { Party, PARTY_TYPES } from "@/lib/models/Party";
+import { Party, PARTY_TYPES, activePartyNameTaken } from "@/lib/models/Party";
+import { cleanPartyName } from "@/lib/party-name";
 import { formatEur } from "@/lib/utils";
 import { logDeletion, logUpdate } from "@/lib/activity-log";
 
@@ -38,7 +39,20 @@ export async function PATCH(
   const data = parsed.data;
   const prevName = existing.name;
   const prevSalary = existing.salaryAmount ?? 0;
-  if (data.name !== undefined) existing.name = data.name;
+  if (data.name !== undefined) {
+    const name = cleanPartyName(data.name);
+    if (!name) {
+      return NextResponse.json({ error: "Ad zorunlu" }, { status: 400 });
+    }
+    const taken = await activePartyNameTaken(name, id);
+    if (taken) {
+      return NextResponse.json(
+        { error: `Bu isimde cari zaten var: ${taken}` },
+        { status: 409 }
+      );
+    }
+    existing.name = name;
+  }
   if (data.type !== undefined) existing.type = data.type;
   if (data.code !== undefined) existing.code = data.code;
   if (data.customerCode !== undefined) existing.customerCode = data.customerCode;

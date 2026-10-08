@@ -1,4 +1,5 @@
 import { Schema, models, model } from "mongoose";
+import { partyNameKey } from "@/lib/party-name";
 
 export const PARTY_TYPES = [
   "supplier",
@@ -52,3 +53,15 @@ if (process.env.NODE_ENV === "development" && models.Party) {
 }
 
 export const Party = models.Party || model("Party", PartySchema);
+
+/** Aktif cariler arasında aynı isim (büyük/küçük harf ve boşluk duyarsız). */
+export async function activePartyNameTaken(name: string, excludeId?: string) {
+  const key = partyNameKey(name);
+  const rows = await Party.find({
+    active: true,
+    ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+  })
+    .select("name")
+    .lean();
+  return rows.find((p) => partyNameKey(p.name) === key)?.name ?? null;
+}

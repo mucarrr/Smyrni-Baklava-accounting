@@ -13,6 +13,7 @@ import { formatEur, upperTr } from "@/lib/utils";
 import { grossFromNet } from "@/lib/vat";
 import { useRegisterShare } from "@/components/share/ShareContext";
 import { readJsonBody } from "@/lib/http";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 
 const PRODUCT_UNIT_OPTIONS = [
   "büyük tepsi",
@@ -324,6 +325,16 @@ export default function UrunlerPage() {
     [products]
   );
 
+  const recipeProductOptions = useMemo(
+    () =>
+      productsSorted.map((p) => ({
+        value: p._id,
+        label: p.name,
+        keywords: `${p.category} ${p.unit}`,
+      })),
+    [productsSorted]
+  );
+
   useRegisterShare(
     productsSorted.length
       ? {
@@ -392,7 +403,7 @@ export default function UrunlerPage() {
                 required
               />
             </Field>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-4">
               <Field label="Kategori">
                 <select
                   className={inputClass}
@@ -458,19 +469,14 @@ export default function UrunlerPage() {
           <h3 className="mb-3 font-medium">Reçete (çoklu hammadde)</h3>
           <form onSubmit={saveRecipe} className="space-y-3">
             <Field label="Ürün">
-              <select
-                className={inputClass}
+              <SearchableSelect
                 value={recipeProductId}
-                onChange={(e) => selectRecipeProduct(e.target.value)}
+                onChange={selectRecipeProduct}
+                options={recipeProductOptions}
+                placeholder="Harf yaz, ürün süzülür"
+                emptyText="Eşleşen ürün yok"
                 required
-              >
-                <option value="">Seç</option>
-                {products.map((p) => (
-                  <option key={p._id} value={p._id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+              />
             </Field>
 
             <Field label="Fire %">

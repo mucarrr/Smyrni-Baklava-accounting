@@ -11,7 +11,8 @@ import {
 } from "@/components/ui/primitives";
 import { formatEur } from "@/lib/utils";
 import { useRegisterShare } from "@/components/share/ShareContext";
-import { readJsonBody } from "@/lib/http";
+import { jsonErrorMessage, readJsonBody } from "@/lib/http";
+import { partyNameKey } from "@/lib/party-name";
 
 type Party = {
   _id: string;
@@ -126,6 +127,15 @@ export default function CariPage() {
       setMsg("Ad zorunlu");
       return;
     }
+    const nameKey = partyNameKey(editDraft.name);
+    const clash = items.find(
+      (p) => p._id !== id && partyNameKey(p.name) === nameKey
+    );
+    if (clash) {
+      setMsgError(true);
+      setMsg(`Bu isimde cari zaten var: ${clash.name}`);
+      return;
+    }
     if (editDraft.type === "staff" && editDraft.salaryAmount !== "") {
       const salary = Number(editDraft.salaryAmount);
       if (Number.isNaN(salary) || salary < 0) {
@@ -150,10 +160,11 @@ export default function CariPage() {
             : 0,
       }),
     });
+    const body = await readJsonBody(res);
     setBusyId(null);
     if (!res.ok) {
       setMsgError(true);
-      setMsg("Güncellenemedi");
+      setMsg(jsonErrorMessage(body, "Güncellenemedi"));
       return;
     }
     setEditingId(null);
@@ -195,6 +206,19 @@ export default function CariPage() {
       }
     }
 
+    const nameKey = partyNameKey(name);
+    if (!nameKey) {
+      setMsgError(true);
+      setMsg("Ad zorunlu");
+      return;
+    }
+    const clash = items.find((p) => partyNameKey(p.name) === nameKey);
+    if (clash) {
+      setMsgError(true);
+      setMsg(`Bu isimde cari zaten var: ${clash.name}`);
+      return;
+    }
+
     const res = await fetch("/api/parties", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -206,9 +230,10 @@ export default function CariPage() {
         salaryAmount: type === "staff" ? Number(salaryAmount || 0) : 0,
       }),
     });
+    const body = await readJsonBody(res);
     if (!res.ok) {
       setMsgError(true);
-      setMsg("Kaydedilemedi");
+      setMsg(jsonErrorMessage(body, "Kaydedilemedi"));
       return;
     }
     setName("");

@@ -19,6 +19,7 @@ import {
 } from "@/lib/utils";
 import { roundMoney, vatAmount } from "@/lib/vat";
 import { readJsonBody, jsonErrorMessage } from "@/lib/http";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 
 type Party = { _id: string; name: string; type: string; code?: string };
 type Material = {
@@ -218,6 +219,21 @@ export default function AlimlarPage() {
     [purchases]
   );
 
+  const payOptions = useMemo(
+    () =>
+      openPurchases.map((p) => {
+        const rem = roundMoney(p.totalGross - p.paidAmount);
+        const label = p.isOpening ? "açılış borcu" : p.invoiceNo || "faturasız";
+        const name = p.partyId?.name ?? "";
+        return {
+          value: p._id,
+          label: `${formatDateTr(p.date)} · ${name || "—"} · ${label} · kalan ${formatEur(rem)}`,
+          keywords: `${name} ${label} ${p.invoiceNo ?? ""}`,
+        };
+      }),
+    [openPurchases]
+  );
+
   const selectedPayPurchase = useMemo(
     () => openPurchases.find((p) => p._id === payPurchaseId) ?? null,
     [openPurchases, payPurchaseId]
@@ -263,6 +279,28 @@ export default function AlimlarPage() {
   const remainingTotal = useMemo(
     () => roundMoney(remainingBalances.reduce((s, x) => s + x.remaining, 0)),
     [remainingBalances]
+  );
+
+  const supplierOptions = useMemo(
+    () =>
+      suppliers.map((s) => ({
+        value: s._id,
+        label: s.name,
+        keywords: s.code ?? "",
+      })),
+    [suppliers]
+  );
+
+  const materialOptions = useMemo(
+    () =>
+      materials.map((m) => ({
+        value: m._id,
+        label: m.code?.trim()
+          ? `${m.name} — ${m.code.trim()} (${upperTr(m.unit)})`
+          : `${m.name} (${upperTr(m.unit)})`,
+        keywords: `${m.name} ${m.code ?? ""} ${m.unit}`,
+      })),
+    [materials]
   );
 
   function resetForm() {
@@ -641,19 +679,14 @@ export default function AlimlarPage() {
           </div>
           <form onSubmit={submit} className="grid gap-3 md:grid-cols-2">
             <Field label="Tedarikçi">
-              <select
-                className={inputClass}
+              <SearchableSelect
                 value={partyId}
-                onChange={(e) => setPartyId(e.target.value)}
+                onChange={setPartyId}
+                options={supplierOptions}
+                placeholder="Harf yaz, tedarikçi süzülür"
+                emptyText="Eşleşen tedarikçi yok"
                 required
-              >
-                <option value="">Seç</option>
-                {suppliers.map((s) => (
-                  <option key={s._id} value={s._id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+              />
             </Field>
             <Field label="Tarih">
               <input
@@ -751,12 +784,13 @@ export default function AlimlarPage() {
                       className="grid gap-2 md:grid-cols-[minmax(0,1.4fr)_5.5rem_6.5rem_8rem_9rem_auto] md:items-end"
                     >
                       <Field label={idx === 0 ? "Hammadde" : " "}>
-                        <select
-                          className={inputClass}
+                        <SearchableSelect
                           value={line.materialId}
                           required={idx === 0}
-                          onChange={(e) => {
-                            const id = e.target.value;
+                          options={materialOptions}
+                          placeholder="Harf yaz, hammadde süzülür"
+                          emptyText="Eşleşen hammadde yok"
+                          onChange={(id) => {
                             const m = materials.find((x) => x._id === id);
                             const last =
                               !editingId && id ? supplierPrices[id] : undefined;
@@ -777,16 +811,7 @@ export default function AlimlarPage() {
                               )
                             );
                           }}
-                        >
-                          <option value="">Seç</option>
-                          {materials.map((m) => (
-                            <option key={m._id} value={m._id}>
-                              {m.code?.trim()
-                                ? `${m.name} — ${m.code.trim()} (${upperTr(m.unit)})`
-                                : `${m.name} (${upperTr(m.unit)})`}
-                            </option>
-                          ))}
-                        </select>
+                        />
                       </Field>
                       <Field label={idx === 0 ? "KDV" : " "}>
                         <select
@@ -1009,11 +1034,13 @@ export default function AlimlarPage() {
               className="grid gap-3 md:grid-cols-2 lg:grid-cols-5"
             >
               <Field label="Fatura">
-                <select
-                  className={inputClass}
+                <SearchableSelect
                   value={payPurchaseId}
-                  onChange={(e) => {
-                    const id = e.target.value;
+                  options={payOptions}
+                  placeholder="Harf yaz, fatura süzülür"
+                  emptyText="Eşleşen fatura yok"
+                  required
+                  onChange={(id) => {
                     setPayPurchaseId(id);
                     const p = openPurchases.find((x) => x._id === id);
                     if (p) {
@@ -1024,22 +1051,7 @@ export default function AlimlarPage() {
                       setPayAmount("");
                     }
                   }}
-                  required
-                >
-                  <option value="">Seç</option>
-                  {openPurchases.map((p) => {
-                    const rem = roundMoney(p.totalGross - p.paidAmount);
-                    const label = p.isOpening
-                      ? "açılış borcu"
-                      : p.invoiceNo || "faturasız";
-                    return (
-                      <option key={p._id} value={p._id}>
-                        {formatDateTr(p.date)} · {p.partyId?.name ?? "—"} ·{" "}
-                        {label} · kalan {formatEur(rem)}
-                      </option>
-                    );
-                  })}
-                </select>
+                />
               </Field>
               <Field label="Ödeme tarihi">
                 <input

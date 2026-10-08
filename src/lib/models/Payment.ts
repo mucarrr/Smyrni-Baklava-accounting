@@ -12,6 +12,8 @@ const PaymentSchema = new Schema(
     purchaseId: { type: Types.ObjectId, ref: "Purchase" },
     saleId: { type: Types.ObjectId, ref: "Sale" },
     expenseId: { type: Types.ObjectId, ref: "Expense", index: true },
+    /** Personel maaşı doğmadan verilen avans; sonraki maaş borcundan düşülür */
+    salaryAdvance: { type: Boolean, default: false },
     /**
      * Kasa açılış bakiyesi: gelir sayılmaz, nakit/banka bakiyesine girer
      */

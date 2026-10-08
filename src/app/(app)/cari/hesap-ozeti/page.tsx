@@ -364,14 +364,16 @@ export default function HesapOzetiPage() {
           <form
             data-view="1"
             onSubmit={loadStatement}
-            className="grid gap-3 md:grid-cols-2 lg:grid-cols-6"
+            className="grid gap-3 md:grid-cols-2 xl:grid-cols-7"
           >
             <Field label="Kapsam">
               <select
                 className={inputClass}
                 value={scope}
                 onChange={(e) => {
-                  setScope(e.target.value as Scope);
+                  const next = e.target.value as Scope;
+                  setScope(next);
+                  if (next !== "one") setPartyId("");
                   setData(null);
                 }}
               >
@@ -383,17 +385,30 @@ export default function HesapOzetiPage() {
                 <option value="one">Tek müşteri</option>
               </select>
             </Field>
-            {scope === "one" ? (
-              <Field label="Müşteri">
-                <SearchableSelect
-                  value={partyId}
-                  onChange={setPartyId}
-                  options={partyOptions}
-                  placeholder="Harf yaz, müşteri süzülür"
-                  required
-                />
-              </Field>
-            ) : null}
+            <Field label="Müşteri">
+              <SearchableSelect
+                value={partyId}
+                onChange={(id) => {
+                  setPartyId(id);
+                  setData(null);
+                  if (id) setScope("one");
+                }}
+                options={partyOptions}
+                placeholder="Harf yaz, müşteri süzülür"
+              />
+            </Field>
+            <Field label="AFM">
+              <input
+                className={`${inputClass} bg-(--bg)`}
+                value={
+                  parties.find((p) => p._id === partyId)?.code?.trim() ?? ""
+                }
+                readOnly
+                tabIndex={-1}
+                placeholder="—"
+                aria-label="AFM"
+              />
+            </Field>
             <Field label="Başlangıç">
               <input
                 className={inputClass}
@@ -412,7 +427,7 @@ export default function HesapOzetiPage() {
                 required
               />
             </Field>
-            <div className="flex items-end gap-2 lg:col-span-2">
+            <div className="flex items-end gap-2 xl:col-span-2">
               <button type="button" className={btnGhost} onClick={setThisMonth}>
                 Bu ay
               </button>

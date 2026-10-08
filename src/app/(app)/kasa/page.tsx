@@ -334,63 +334,6 @@ export default function KasaPage() {
       ) : null}
 
       <Panel className="mb-4 print:hidden">
-        <h3 className="mb-1 font-medium">Açılış bakiyesi</h3>
-        <p className="mb-3 text-sm text-(--muted)">
-          Sisteme geçişteki nakit ve banka bakiyeleri — gelir sayılmaz, bakiyeye
-          girer.
-        </p>
-        <form
-          onSubmit={submitOpening}
-          className="grid gap-3 md:grid-cols-2 lg:grid-cols-5"
-        >
-          <Field label="Tarih">
-            <input
-              className={inputClass}
-              type="date"
-              value={openDate}
-              onChange={(e) => setOpenDate(e.target.value)}
-              required
-            />
-          </Field>
-          <Field label="Nakit (EUR)">
-            <input
-              className={inputClass}
-              type="number"
-              step="any"
-              min="0"
-              value={openCash}
-              onChange={(e) => setOpenCash(e.target.value)}
-              placeholder="0"
-            />
-          </Field>
-          <Field label="Banka (EUR)">
-            <input
-              className={inputClass}
-              type="number"
-              step="any"
-              min="0"
-              value={openBank}
-              onChange={(e) => setOpenBank(e.target.value)}
-              placeholder="0"
-            />
-          </Field>
-          <Field label="Not">
-            <input
-              className={inputClass}
-              value={openNote}
-              onChange={(e) => setOpenNote(e.target.value)}
-              placeholder="Opsiyonel"
-            />
-          </Field>
-          <div className="flex items-end">
-            <button className={btnPrimary} type="submit" disabled={busy}>
-              {busy ? "Kaydediliyor…" : "Açılış kaydet"}
-            </button>
-          </div>
-        </form>
-      </Panel>
-
-      <Panel className="mb-4 print:hidden">
         <h3 className="mb-3 font-medium">Manuel kasa hareketi</h3>
         <form
           onSubmit={submit}
@@ -721,6 +664,63 @@ export default function KasaPage() {
           </Panel>
         </div>
       ) : null}
+
+      <Panel className="mt-4 print:hidden">
+        <h3 className="mb-1 font-medium">Açılış bakiyesi</h3>
+        <p className="mb-3 text-sm text-(--muted)">
+          Sisteme geçişteki nakit ve banka bakiyeleri — gelir sayılmaz, bakiyeye
+          girer.
+        </p>
+        <form
+          onSubmit={submitOpening}
+          className="grid gap-3 md:grid-cols-2 lg:grid-cols-5"
+        >
+          <Field label="Tarih">
+            <input
+              className={inputClass}
+              type="date"
+              value={openDate}
+              onChange={(e) => setOpenDate(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Nakit (EUR)">
+            <input
+              className={inputClass}
+              type="number"
+              step="any"
+              min="0"
+              value={openCash}
+              onChange={(e) => setOpenCash(e.target.value)}
+              placeholder="0"
+            />
+          </Field>
+          <Field label="Banka (EUR)">
+            <input
+              className={inputClass}
+              type="number"
+              step="any"
+              min="0"
+              value={openBank}
+              onChange={(e) => setOpenBank(e.target.value)}
+              placeholder="0"
+            />
+          </Field>
+          <Field label="Not">
+            <input
+              className={inputClass}
+              value={openNote}
+              onChange={(e) => setOpenNote(e.target.value)}
+              placeholder="Opsiyonel"
+            />
+          </Field>
+          <div className="flex items-end">
+            <button className={btnPrimary} type="submit" disabled={busy}>
+              {busy ? "Kaydediliyor…" : "Açılış kaydet"}
+            </button>
+          </div>
+        </form>
+      </Panel>
     </div>
   );
 }

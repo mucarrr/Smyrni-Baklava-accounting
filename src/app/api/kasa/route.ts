@@ -40,6 +40,7 @@ type LeanPayment = {
   purchaseId?: unknown;
   expenseId?: unknown;
   saleId?: unknown;
+  salaryAdvance?: boolean;
 };
 
 function signedCash(p: LeanPayment) {
@@ -124,7 +125,11 @@ export async function GET(req: Request) {
 
     const rawNote = (p.note || "").trim();
     const manual =
-      !isOpening && !p.purchaseId && !p.expenseId && !p.saleId;
+      !isOpening &&
+      !p.salaryAdvance &&
+      !p.purchaseId &&
+      !p.expenseId &&
+      !p.saleId;
     let note = rawNote;
     if (!note) {
       if (isOpening) {
