@@ -7,14 +7,17 @@ import { Sale } from "@/lib/models/Sale";
 import { Party, isReceivablePartyType } from "@/lib/models/Party";
 import { Payment } from "@/lib/models/Payment";
 import { roundMoney } from "@/lib/vat";
-import { settleCustomerExcess } from "@/lib/customer-credit";
+import { adjustOpeningCredit, settleCustomerExcess } from "@/lib/customer-credit";
 import { formatEur } from "@/lib/utils";
 import { logDeletion, logUpdate } from "@/lib/activity-log";
 
 const schema = z.object({
   partyId: z.string().min(1).optional(),
   date: z.string().min(1).optional(),
-  amount: z.number().positive().optional(),
+  amount: z
+    .number()
+    .refine((n) => Math.abs(n) > 0.0001, "Tutar 0 olamaz")
+    .optional(),
   note: z.string().optional(),
   /** Peşin tahsilat tutarı (0 = tahsilatı kaldır) */
   paidAmount: z.number().min(0).optional(),
@@ -58,6 +61,65 @@ export async function PATCH(
 
     const data = parsed.data;
     const prevTotal = roundMoney(sale.totalRevenue ?? 0);
+    const nextAmount =
+      data.amount !== undefined ? roundMoney(data.amount) : prevTotal;
+
+    if (prevTotal < -0.0001 && nextAmount > 0.0001) {
+      await adjustOpeningCredit(String(sale.partyId), roundMoney(prevTotal));
+      sale.paidAmount = 0;
+    }
+
+    if (nextAmount < -0.0001) {
+      const payments = await Payment.find({
+        saleId: id,
+        direction: "receive",
+      }).lean();
+      if (payments.length && nextAmount < -0.0001) {
+        return NextResponse.json(
+          { error: "Peşin tahsilatı olan açılış eksi yazılamaz" },
+          { status: 400 }
+        );
+      }
+      if (data.paidAmount !== undefined && data.paidAmount > 0.0001 && nextAmount < -0.0001) {
+        return NextResponse.json(
+          { error: "Eksi açılışta peşin tahsilat olmaz" },
+          { status: 400 }
+        );
+      }
+      const prevPartyId = String(sale.partyId);
+      const nextPartyId = data.partyId || prevPartyId;
+      if (nextPartyId === prevPartyId) {
+        await adjustOpeningCredit(
+          prevPartyId,
+          roundMoney(Math.max(0, -nextAmount) - Math.max(0, -prevTotal))
+        );
+      } else {
+        await adjustOpeningCredit(prevPartyId, roundMoney(-Math.max(0, -prevTotal)));
+        await adjustOpeningCredit(nextPartyId, roundMoney(Math.max(0, -nextAmount)));
+      }
+      if (data.partyId) sale.partyId = data.partyId as unknown as typeof sale.partyId;
+      if (data.date) sale.date = toUtcNoon(data.date);
+      if (data.note !== undefined) {
+        sale.note = data.note.trim() || "Açılış avansı (fazla ödeme)";
+      }
+      sale.totalRevenue = nextAmount;
+      sale.totalNet = nextAmount;
+      sale.totalCogs = 0;
+      sale.invoiced = false;
+      sale.lines = [];
+      sale.paidAmount = nextAmount < 0 ? 0 : sale.paidAmount;
+      await sale.save();
+      const partyName = await Party.findById(sale.partyId).select("name").lean();
+      await logUpdate({
+        entityKind: "sale",
+        title: partyName?.name || "Açılış alacağı",
+        detail: `${formatEur(prevTotal)} → ${formatEur(nextAmount)}`,
+        amount: nextAmount,
+        href: "/alacaklar",
+        entityDate: sale.date,
+      });
+      return NextResponse.json(sale);
+    }
 
     if (data.partyId) {
       const party = await Party.findById(data.partyId).lean();
@@ -233,6 +295,12 @@ export async function DELETE(
       href: "/alacaklar",
       entityDate: sale.date,
     });
+    if ((sale.totalRevenue ?? 0) < -0.0001) {
+      await adjustOpeningCredit(
+        String(sale.partyId),
+        roundMoney(sale.totalRevenue ?? 0)
+      );
+    }
     await Payment.deleteMany({ saleId: id });
     await Sale.deleteOne({ _id: id });
     return NextResponse.json({ ok: true });

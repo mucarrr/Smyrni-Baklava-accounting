@@ -63,6 +63,23 @@ export async function takeCustomerCredit(partyId: string, total: number) {
   return updated ? applied : 0;
 }
 
+/** Açılış avansı farkı. Artı = müşteri lehine avans ekler, eksi = düşer. */
+export async function adjustOpeningCredit(partyId: string, delta: number) {
+  const n = roundMoney(delta);
+  if (Math.abs(n) < 0.0001) return;
+  if (n > 0) {
+    await Party.updateOne({ _id: partyId }, { $inc: { saleCredit: n } });
+    return;
+  }
+  const updated = await Party.findOneAndUpdate(
+    { _id: partyId, saleCredit: { $gte: roundMoney(-n) - 0.0001 } },
+    { $inc: { saleCredit: n } }
+  );
+  if (!updated) {
+    throw new Error("Avans sonraki sevkiyata düşülmüş, tutar küçültülemez");
+  }
+}
+
 export async function restoreCustomerCredit(partyId: string, amount: number) {
   const n = roundMoney(amount);
   if (n <= 0.0001) return;

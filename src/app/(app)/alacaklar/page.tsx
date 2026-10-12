@@ -187,7 +187,9 @@ export default function AlacaklarPage() {
     setPaidAmount(String(s.paid ?? 0));
     setPayMethod(s.lastPayment?.method === "bank" ? "bank" : "cash");
     setMsg("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    document
+      .getElementById("acilis-alacagi")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   async function removeRow(s: OpenSale) {
@@ -224,14 +226,14 @@ export default function AlacaklarPage() {
   async function submitOpening(e: React.FormEvent) {
     e.preventDefault();
     const amt = Number(amount);
-    if (!partyId || !(amt > 0)) {
+    if (!partyId || !Number.isFinite(amt) || amt === 0) {
       setMsgError(true);
       setMsg("Müşteri ve tutar zorunlu");
       return;
     }
 
     if (editingId) {
-      const paid = Math.max(0, Number(paidAmount) || 0);
+      const paid = amt < 0 ? 0 : Math.max(0, Number(paidAmount) || 0);
       setBusy(true);
       const res = await fetch(`/api/receivables/opening/${editingId}`, {
         method: "PATCH",
@@ -259,7 +261,7 @@ export default function AlacaklarPage() {
       return;
     }
 
-    const paid = Math.max(0, Number(paidAmount) || 0);
+    const paid = amt < 0 ? 0 : Math.max(0, Number(paidAmount) || 0);
     setBusy(true);
     const res = await fetch("/api/receivables/opening", {
       method: "POST",
@@ -332,132 +334,6 @@ export default function AlacaklarPage() {
         <p className="text-sm text-(--muted) print:hidden">Yükleniyor…</p>
       ) : null}
 
-      <Panel className="mb-4 print:hidden">
-        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
-            {editingId ? "Açılış alacağı düzenle" : "Açılış alacağı"}
-          </h3>
-          {editingId ? (
-            <button type="button" className={btnGhost} onClick={resetForm}>
-              İptal
-            </button>
-          ) : null}
-        </div>
-        <p className="mb-3 text-sm text-(--muted)">
-          Sisteme geçmeden önceki açık borçlar. Ciro / kar-zarara yazılmaz;
-          alacak ve hesap özetine girer.
-        </p>
-        <form
-          onSubmit={submitOpening}
-          className="grid gap-3 md:grid-cols-2 lg:grid-cols-5"
-        >
-          <Field label="Müşteri">
-            <select
-              className={inputClass}
-              value={partyId}
-              onChange={(e) => setPartyId(e.target.value)}
-              required
-            >
-              <option value="">Seç</option>
-              {stores.length > 0 ? (
-                <optgroup label="Şubeler">
-                  {stores.map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ) : null}
-              {wholesales.length > 0 ? (
-                <optgroup label="Toptan">
-                  {wholesales.map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ) : null}
-              {wholesaleTeos.length > 0 ? (
-                <optgroup label="Toptan TEO">
-                  {wholesaleTeos.map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ) : null}
-              {persons.length > 0 ? (
-                <optgroup label="Şahıs">
-                  {persons.map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ) : null}
-            </select>
-          </Field>
-          <Field label="Tarih">
-            <input
-              className={inputClass}
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              required
-            />
-          </Field>
-          <Field label="Tutar (EUR)">
-            <input
-              className={inputClass}
-              type="number"
-              step="any"
-              min="0"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              required
-            />
-          </Field>
-          <Field label="Peşin tahsilat (opsiyonel)">
-            <input
-              className={inputClass}
-              type="number"
-              step="any"
-              min="0"
-              value={paidAmount}
-              onChange={(e) => setPaidAmount(e.target.value)}
-              placeholder="0"
-            />
-          </Field>
-          <Field label="Tahsilat yöntemi">
-            <select
-              className={inputClass}
-              value={payMethod}
-              onChange={(e) => setPayMethod(e.target.value)}
-              disabled={!(Number(paidAmount) > 0)}
-            >
-              <option value="cash">Nakit</option>
-              <option value="bank">Banka</option>
-            </select>
-          </Field>
-          <Field label="Not">
-            <input
-              className={inputClass}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Açılış alacağı"
-            />
-          </Field>
-          <div className="lg:col-span-5">
-            <button className={btnPrimary} type="submit" disabled={busy}>
-              {busy
-                ? "Kaydediliyor…"
-                : editingId
-                  ? "Güncelle"
-                  : "Açılış alacağını kaydet"}
-            </button>
-          </div>
-        </form>
-      </Panel>
 
       {data ? (
         <div className="space-y-4 print:hidden">
@@ -675,6 +551,136 @@ export default function AlacaklarPage() {
           })}
         </div>
       ) : null}
+
+<div id="acilis-alacagi" className="scroll-mt-4">
+      <Panel className="mt-4 print:hidden">
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
+            {editingId ? "Açılış alacağı düzenle" : "Açılış alacağı"}
+          </h3>
+          {editingId ? (
+            <button type="button" className={btnGhost} onClick={resetForm}>
+              İptal
+            </button>
+          ) : null}
+        </div>
+        <p className="mb-3 text-sm text-(--muted)">
+          Sisteme geçmeden önceki bakiye. Artı = müşteri borçlu, eksi = fazla
+          ödeme (avans). Ciro / kar-zarara yazılmaz.
+        </p>
+        <form
+          onSubmit={submitOpening}
+          className="grid gap-3 md:grid-cols-2 lg:grid-cols-5"
+        >
+          <Field label="Müşteri">
+            <select
+              className={inputClass}
+              value={partyId}
+              onChange={(e) => setPartyId(e.target.value)}
+              required
+            >
+              <option value="">Seç</option>
+              {stores.length > 0 ? (
+                <optgroup label="Şubeler">
+                  {stores.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {wholesales.length > 0 ? (
+                <optgroup label="Toptan">
+                  {wholesales.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {wholesaleTeos.length > 0 ? (
+                <optgroup label="Toptan TEO">
+                  {wholesaleTeos.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {persons.length > 0 ? (
+                <optgroup label="Şahıs">
+                  {persons.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+            </select>
+          </Field>
+          <Field label="Tarih">
+            <input
+              className={inputClass}
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Tutar (EUR)">
+            <input
+              className={inputClass}
+              type="number"
+              step="any"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="Borç artı, fazla ödeme eksi"
+              required
+            />
+          </Field>
+          <Field label="Peşin tahsilat (opsiyonel)">
+            <input
+              className={inputClass}
+              type="number"
+              step="any"
+              min="0"
+              value={paidAmount}
+              onChange={(e) => setPaidAmount(e.target.value)}
+              placeholder="0"
+              disabled={Number(amount) < 0}
+            />
+          </Field>
+          <Field label="Tahsilat yöntemi">
+            <select
+              className={inputClass}
+              value={payMethod}
+              onChange={(e) => setPayMethod(e.target.value)}
+              disabled={Number(amount) < 0 || !(Number(paidAmount) > 0)}
+            >
+              <option value="cash">Nakit</option>
+              <option value="bank">Banka</option>
+            </select>
+          </Field>
+          <Field label="Not">
+            <input
+              className={inputClass}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Açılış alacağı"
+            />
+          </Field>
+          <div className="lg:col-span-5">
+            <button className={btnPrimary} type="submit" disabled={busy}>
+              {busy
+                ? "Kaydediliyor…"
+                : editingId
+                  ? "Güncelle"
+                  : "Açılış alacağını kaydet"}
+            </button>
+          </div>
+        </form>
+      </Panel>
+</div>
     </div>
   );
 }

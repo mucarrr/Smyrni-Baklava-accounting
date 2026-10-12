@@ -94,39 +94,11 @@ export async function GET() {
           remaining,
         };
       })
-      .filter((x) => x.remaining > 0.0001);
+      .filter(
+        (x) => x.remaining > 0.0001 || (x.isOpening && x.remaining < -0.0001)
+      );
 
-    const byParty = new Map<
-      string,
-      {
-        partyName: string;
-        partyType: string;
-        partyTypeLabel: string;
-        total: number;
-        paid: number;
-        remaining: number;
-      }
-    >();
-
-    for (const row of openSales) {
-      const key = row.partyId || row.partyName;
-      const cur = byParty.get(key) ?? {
-        partyName: row.partyName,
-        partyType: row.partyType,
-        partyTypeLabel: row.partyTypeLabel,
-        total: 0,
-        paid: 0,
-        remaining: 0,
-      };
-      cur.total = roundMoney(cur.total + row.total);
-      cur.paid = roundMoney(cur.paid + row.paid);
-      cur.remaining = roundMoney(cur.remaining + row.remaining);
-      byParty.set(key, cur);
-    }
-
-    const customerBalances = Array.from(byParty.values()).sort((a, b) =>
-      a.partyName.localeCompare(b.partyName, "tr")
-    );
+    const customerBalances = await customerNets();
 
     const storeOpen = roundMoney(
       openSales
@@ -206,4 +178,55 @@ export async function GET() {
 
 function formatPlain(n: number) {
   return `${n.toFixed(2)} EUR`;
+}
+
+/** Hesap özeti ile aynı: tüm faturalar − kasaya giren tahsilat. Eksi = fazla tahsilat. */
+async function customerNets() {
+  const receivableTypes = ["store", "wholesale", "wholesale_teo", "person"];
+  const [saleTotals, payTotals, parties] = await Promise.all([
+    Sale.aggregate<{ _id: unknown; total: number }>([
+      { $group: { _id: "$partyId", total: { $sum: "$totalRevenue" } } },
+    ]),
+    Payment.aggregate<{ _id: unknown; paid: number }>([
+      {
+        $match: {
+          direction: "receive",
+          partyId: { $exists: true, $ne: null },
+        },
+      },
+      { $group: { _id: "$partyId", paid: { $sum: "$amount" } } },
+    ]),
+    Party.find({
+      active: { $ne: false },
+      type: { $in: receivableTypes },
+    })
+      .select("name type")
+      .lean(),
+  ]);
+
+  const salesByParty = new Map(
+    saleTotals.map((row) => [String(row._id), row.total ?? 0])
+  );
+  const paidByParty = new Map(
+    payTotals.map((row) => [String(row._id), row.paid ?? 0])
+  );
+
+  return parties
+    .map((party) => {
+      const id = String(party._id);
+      const total = roundMoney(salesByParty.get(id) ?? 0);
+      const paid = roundMoney(paidByParty.get(id) ?? 0);
+      const remaining = roundMoney(total - paid);
+      const partyType = party.type ?? "";
+      return {
+        partyName: party.name?.trim() || "—",
+        partyType,
+        partyTypeLabel: TYPE_LABEL[partyType] ?? (partyType || "Müşteri"),
+        total,
+        paid,
+        remaining,
+      };
+    })
+    .filter((row) => Math.abs(row.remaining) > 0.0001)
+    .sort((a, b) => a.partyName.localeCompare(b.partyName, "tr"));
 }

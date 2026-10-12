@@ -7,6 +7,7 @@ import { Payment } from "@/lib/models/Payment";
 import { Party, isReceivablePartyType } from "@/lib/models/Party";
 import { roundMoney } from "@/lib/vat";
 import {
+  adjustOpeningCredit,
   restoreCustomerCredit,
   settleCustomerExcess,
   takeCustomerCredit,
@@ -15,8 +16,8 @@ import {
 const schema = z.object({
   partyId: z.string().min(1),
   date: z.string().min(1),
-  /** Brüt açık alacak tutarı (EUR) */
-  amount: z.number().positive(),
+  /** Artı = açık alacak, eksi = müşteri fazla ödemiş (avans) */
+  amount: z.number().refine((n) => Math.abs(n) > 0.0001, "Tutar 0 olamaz"),
   note: z.string().optional(),
   paidAmount: z.number().min(0).optional(),
   paymentDate: z.string().min(1).optional(),
@@ -41,6 +42,9 @@ export async function POST(req: Request) {
 
   const data = parsed.data;
   const amount = roundMoney(data.amount);
+  if (Math.abs(amount) < 0.0001) {
+    return NextResponse.json({ error: "Tutar 0 olamaz" }, { status: 400 });
+  }
   const cash = roundMoney(data.paidAmount ?? 0);
 
   try {
@@ -60,6 +64,35 @@ export async function POST(req: Request) {
     }
 
     const date = toUtcNoon(data.date);
+    if (amount < 0) {
+      if (cash > 0.0001) {
+        return NextResponse.json(
+          { error: "Eksi açılışta peşin tahsilat olmaz" },
+          { status: 400 }
+        );
+      }
+      const sale = await Sale.create({
+        partyId: data.partyId,
+        date,
+        lines: [],
+        totalRevenue: amount,
+        totalNet: amount,
+        totalCogs: 0,
+        invoiced: false,
+        isOpening: true,
+        paidAmount: 0,
+        note:
+          (data.note || "").trim() || "Açılış avansı (fazla ödeme)",
+      });
+      try {
+        await adjustOpeningCredit(data.partyId, roundMoney(-amount));
+      } catch (err) {
+        await Sale.deleteOne({ _id: sale._id });
+        throw err;
+      }
+      return NextResponse.json(sale, { status: 201 });
+    }
+
     const creditApplied = await takeCustomerCredit(data.partyId, amount);
     const room = roundMoney(Math.max(0, amount - creditApplied));
     const appliedCash = roundMoney(Math.min(cash, room));
