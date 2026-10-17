@@ -24,11 +24,19 @@ export class LoginRateLimitedError extends Error {
   }
 }
 
+/**
+ * Trusted client IP.
+ * Vercel: x-vercel-forwarded-for / x-real-ip (spoof edilemez).
+ * X-Forwarded-For ilk hop’u client tarafından enjekte edilebilir — kullanma.
+ */
 export function clientIpFromRequest(request?: Request): string {
   if (!request) return "unknown";
-  const xf = request.headers.get("x-forwarded-for");
-  if (xf) return xf.split(",")[0]?.trim() || "unknown";
-  return request.headers.get("x-real-ip")?.trim() || "unknown";
+  const vercel = request.headers.get("x-vercel-forwarded-for")?.trim();
+  if (vercel) return vercel.split(",")[0]?.trim() || "unknown";
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  // Yerel / tek hop proxy: XFF yoksa unknown — spoof’lu XFF’e güvenme
+  return "unknown";
 }
 
 export function loginAttemptKey(email: string, ip: string): string {

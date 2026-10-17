@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
-import { requireSession } from "@/lib/api";
+import { requireWriteSession } from "@/lib/api";
 import { updateOpeningMovement } from "@/lib/stock";
 import { StockMovement } from "@/lib/models/StockMovement";
 import { Material } from "@/lib/models/Material";
@@ -20,7 +20,7 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { error } = await requireSession();
+  const { error } = await requireWriteSession();
   if (error) return error;
 
   const { id } = await params;

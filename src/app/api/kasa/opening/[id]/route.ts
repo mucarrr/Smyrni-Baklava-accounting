@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { Types } from "mongoose";
 import { connectDb } from "@/lib/mongodb";
-import { requireSession } from "@/lib/api";
+import { requireWriteSession } from "@/lib/api";
 import { Payment } from "@/lib/models/Payment";
 import { logDeletion } from "@/lib/activity-log";
 
@@ -10,7 +10,7 @@ export async function DELETE(
   _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { error } = await requireSession();
+  const { error } = await requireWriteSession();
   if (error) return error;
 
   const { id } = await params;

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
-import { requireSession } from "@/lib/api";
+import { requireWriteSession } from "@/lib/api";
 import {
   RecurringExpense,
   RECURRING_FIXED_CATEGORIES,
@@ -25,7 +25,7 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { error } = await requireSession();
+  const { error } = await requireWriteSession();
   if (error) return error;
 
   const { id } = await params;
@@ -74,7 +74,7 @@ export async function DELETE(
   _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { error } = await requireSession();
+  const { error } = await requireWriteSession();
   if (error) return error;
 
   const { id } = await params;

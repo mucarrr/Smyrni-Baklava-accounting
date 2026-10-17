@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
-import { requireSession } from "@/lib/api";
+import { requireWriteSession } from "@/lib/api";
 import { Payment } from "@/lib/models/Payment";
 import { Party } from "@/lib/models/Party";
 import { roundMoney } from "@/lib/vat";
@@ -23,7 +23,7 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { error } = await requireSession();
+  const { error } = await requireWriteSession();
   if (error) return error;
 
   const { id } = await params;

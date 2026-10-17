@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
-import { requireSession } from "@/lib/api";
+import { requireSession, requireWriteSession } from "@/lib/api";
 import { Sale } from "@/lib/models/Sale";
 import { Payment } from "@/lib/models/Payment";
-import { Party } from "@/lib/models/Party";
 import { applyStockMovement } from "@/lib/stock";
 import { Recipe } from "@/lib/models/Product";
 import { buildSaleLines, rememberPartyPrices } from "@/lib/sales";
@@ -94,7 +93,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const { error } = await requireSession();
+  const { error } = await requireWriteSession();
   if (error) return error;
 
   const parsed = schema.safeParse(await req.json());

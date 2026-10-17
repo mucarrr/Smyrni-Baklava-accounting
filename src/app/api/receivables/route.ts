@@ -4,7 +4,6 @@ import { requireSession } from "@/lib/api";
 import { Sale } from "@/lib/models/Sale";
 import { Payment } from "@/lib/models/Payment";
 import { Party } from "@/lib/models/Party";
-import { Product } from "@/lib/models/Product";
 import { roundMoney } from "@/lib/vat";
 
 const TYPE_LABEL: Record<string, string> = {

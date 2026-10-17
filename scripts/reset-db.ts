@@ -4,11 +4,26 @@ import mongoose from "mongoose";
 
 /**
  * Tüm koleksiyonları siler, sonra login kullanıcısını yeniden oluşturur.
- * Kullanım: npm run reset:db
+ * Kullanım: ALLOW_DB_RESET=yes npm run reset:db
  */
 async function main() {
+  if (process.env.ALLOW_DB_RESET !== "yes") {
+    throw new Error(
+      "Güvenlik: reset:db çalıştırmak için ALLOW_DB_RESET=yes gerekir"
+    );
+  }
+
   const uri = process.env.MONGODB_URI;
   if (!uri) throw new Error("MONGODB_URI yok (.env.local)");
+
+  const isLocal =
+    /localhost|127\.0\.0\.1/i.test(uri) ||
+    process.env.ALLOW_DB_RESET_REMOTE === "yes";
+  if (!isLocal) {
+    throw new Error(
+      "Güvenlik: uzak/prod URI için ALLOW_DB_RESET_REMOTE=yes de gerekir"
+    );
+  }
 
   await mongoose.connect(uri);
   const db = mongoose.connection.db;
@@ -25,7 +40,10 @@ async function main() {
   const email = (
     process.env.SEED_EMAIL ?? "muhasebe@symrni.local"
   ).toLowerCase();
-  const password = process.env.SEED_PASSWORD ?? "degistir";
+  const password = process.env.SEED_PASSWORD;
+  if (!password) {
+    throw new Error("SEED_PASSWORD zorunlu (varsayılan şifre yok)");
+  }
   const name = process.env.SEED_NAME ?? "Muhasebe";
 
   const UserSchema = new mongoose.Schema({

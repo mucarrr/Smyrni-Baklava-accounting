@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
-import { requireSession } from "@/lib/api";
+import { requireSession, requireWriteSession } from "@/lib/api";
 import {
   Material,
   MATERIAL_CATEGORIES,
@@ -19,26 +19,21 @@ const createSchema = z.object({
 });
 
 export async function GET() {
-  const { session, error } = await requireSession();
+  const { error } = await requireSession();
   if (error) return error;
 
   await connectDb();
-  const viewer = session?.user?.role === "viewer";
-  const items = await Material.find({ active: true }).sort({ name: 1 });
-  const out = [];
-  for (const m of items) {
-    const normalized = normalizeMaterialCategory(m.category);
-    if (m.category !== normalized && !viewer) {
-      m.category = normalized;
-      await m.save();
-    }
-    out.push({ ...m.toObject(), category: normalized });
-  }
+  const items = await Material.find({ active: true }).sort({ name: 1 }).lean();
+  // GET tarafında DB yazma yok — kategori yalnızca response’ta normalize
+  const out = items.map((m) => ({
+    ...m,
+    category: normalizeMaterialCategory(m.category),
+  }));
   return NextResponse.json(out);
 }
 
 export async function POST(req: Request) {
-  const { error } = await requireSession();
+  const { error } = await requireWriteSession();
   if (error) return error;
 
   const body = await req.json();

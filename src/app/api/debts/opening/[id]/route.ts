@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { Types } from "mongoose";
 import { connectDb } from "@/lib/mongodb";
-import { requireSession } from "@/lib/api";
+import { requireWriteSession } from "@/lib/api";
 import { Purchase } from "@/lib/models/Purchase";
 import { Expense, Payment } from "@/lib/models/Payment";
 import { Party, isDebtPartyType } from "@/lib/models/Party";
@@ -81,7 +81,7 @@ async function syncSplitPayPayments(opts: {
   return paid;
 }
 
-function resolveSplit(data: z.infer<typeof schema>, currentPaid: number) {
+function resolveSplit(data: z.infer<typeof schema>, _currentPaid: number) {
   if (data.paidCash !== undefined || data.paidBank !== undefined) {
     return {
       paidCash: data.paidCash ?? 0,
@@ -102,7 +102,7 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { error } = await requireSession();
+  const { error } = await requireWriteSession();
   if (error) return error;
 
   const { id } = await params;
@@ -303,7 +303,7 @@ export async function DELETE(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { error } = await requireSession();
+  const { error } = await requireWriteSession();
   if (error) return error;
 
   const { id } = await params;

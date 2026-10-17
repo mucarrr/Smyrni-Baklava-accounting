@@ -40,6 +40,10 @@ const StockMovementSchema = new Schema(
   { timestamps: true }
 );
 
+StockMovementSchema.index({ saleId: 1 });
+StockMovementSchema.index({ purchaseId: 1 });
+StockMovementSchema.index({ type: 1, date: -1 });
+
 if (process.env.NODE_ENV === "development" && models.StockMovement) {
   delete models.StockMovement;
 }

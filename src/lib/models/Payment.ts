@@ -23,6 +23,9 @@ const PaymentSchema = new Schema(
 );
 
 PaymentSchema.index({ partyId: 1, date: -1 });
+PaymentSchema.index({ date: -1 });
+PaymentSchema.index({ saleId: 1 });
+PaymentSchema.index({ purchaseId: 1 });
 
 if (process.env.NODE_ENV === "development" && models.Payment) {
   delete models.Payment;

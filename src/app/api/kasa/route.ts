@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
-import { requireSession } from "@/lib/api";
+import { requireSession, requireWriteSession } from "@/lib/api";
 import { Payment } from "@/lib/models/Payment";
 import { roundMoney } from "@/lib/vat";
 import { currentMonthInput } from "@/lib/utils";
@@ -75,7 +75,7 @@ export async function GET(req: Request) {
       .populate("partyId", "name")
       .populate("purchaseId", "invoiceNo")
       .populate("expenseId", "category description")
-      .populate("saleId")
+      .populate("saleId", "_id totalRevenue totalNet")
       .lean() as Promise<LeanPayment[]>,
   ]);
 
@@ -240,7 +240,7 @@ export async function GET(req: Request) {
 
 /** Manuel kasa hareketi (gelir veya gider) */
 export async function POST(req: Request) {
-  const { error } = await requireSession();
+  const { error } = await requireWriteSession();
   if (error) return error;
 
   const parsed = createSchema.safeParse(await req.json());

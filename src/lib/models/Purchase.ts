@@ -37,6 +37,7 @@ const PurchaseSchema = new Schema(
 );
 
 PurchaseSchema.index({ partyId: 1, date: -1 });
+PurchaseSchema.index({ date: -1 });
 
 if (process.env.NODE_ENV === "development" && models.Purchase) {
   delete models.Purchase;

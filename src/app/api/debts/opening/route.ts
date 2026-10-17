@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
-import { requireSession } from "@/lib/api";
+import { requireWriteSession } from "@/lib/api";
 import { Purchase } from "@/lib/models/Purchase";
 import { Expense, Payment } from "@/lib/models/Payment";
 import { Party, isDebtPartyType } from "@/lib/models/Party";
@@ -49,7 +49,7 @@ function toUtcNoon(dateStr: string) {
 
 /** Mevcut açık borç girişi — stok / kar-zarara yazılmaz */
 export async function POST(req: Request) {
-  const { error } = await requireSession();
+  const { error } = await requireWriteSession();
   if (error) return error;
 
   const parsed = schema.safeParse(await req.json());

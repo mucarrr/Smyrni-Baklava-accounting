@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
-import { requireSession } from "@/lib/api";
+import { requireSession, requireWriteSession } from "@/lib/api";
 import { Party, PARTY_TYPES, activePartyNameTaken } from "@/lib/models/Party";
 import { cleanPartyName } from "@/lib/party-name";
 
@@ -37,7 +37,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const { error } = await requireSession();
+  const { error } = await requireWriteSession();
   if (error) return error;
 
   const parsed = schema.safeParse(await req.json());

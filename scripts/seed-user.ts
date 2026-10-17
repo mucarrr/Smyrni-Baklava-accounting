@@ -7,7 +7,10 @@ async function main() {
   if (!uri) throw new Error("MONGODB_URI yok");
 
   const email = (process.env.SEED_EMAIL ?? "muhasebe@symrni.local").toLowerCase();
-  const password = process.env.SEED_PASSWORD ?? "degistir";
+  const password = process.env.SEED_PASSWORD;
+  if (!password) {
+    throw new Error("SEED_PASSWORD zorunlu (varsayılan şifre yok)");
+  }
   const name = process.env.SEED_NAME ?? "Muhasebe";
 
   await mongoose.connect(uri);

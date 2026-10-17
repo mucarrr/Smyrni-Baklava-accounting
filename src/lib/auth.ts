@@ -17,6 +17,12 @@ class RateLimitedSignin extends CredentialsSignin {
   code = "rate_limited";
 }
 
+/** Timing oracle’ı azaltmak için (geçerli bcrypt hash, gerçek şifre değil) */
+const DUMMY_PASSWORD_HASH =
+  "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
+
+const ROLE_REFRESH_MS = 5 * 60 * 1000;
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
   providers: [
@@ -46,6 +52,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         await connectDb();
         const user = await User.findOne({ email });
         if (!user) {
+          await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
           await recordLoginFailure(key);
           return null;
         }
@@ -67,4 +74,36 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
     }),
   ],
+  callbacks: {
+    ...authConfig.callbacks,
+    async jwt({ token, user }) {
+      if (user) {
+        token.role = (user as { role?: string }).role;
+        token.roleCheckedAt = Date.now();
+        return token;
+      }
+
+      const checkedAt =
+        typeof token.roleCheckedAt === "number" ? token.roleCheckedAt : 0;
+      if (Date.now() - checkedAt < ROLE_REFRESH_MS && token.role) {
+        return token;
+      }
+
+      if (!token.sub) return token;
+
+      try {
+        await connectDb();
+        const dbUser = await User.findById(token.sub).select("role").lean();
+        if (!dbUser) {
+          token.role = "viewer";
+        } else {
+          token.role = dbUser.role;
+        }
+        token.roleCheckedAt = Date.now();
+      } catch {
+        // DB geçici hata: mevcut rolü koru
+      }
+      return token;
+    },
+  },
 });

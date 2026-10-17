@@ -34,9 +34,11 @@ export const authConfig = {
       }
       return false;
     },
+    // Rol yenileme Node tarafında (auth.ts) — Edge middleware DB’ye bağlanmaz
     async jwt({ token, user }) {
       if (user) {
         token.role = (user as { role?: string }).role;
+        token.roleCheckedAt = Date.now();
       }
       return token;
     },

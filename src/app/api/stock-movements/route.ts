@@ -1,12 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
-import { requireSession } from "@/lib/api";
+import { requireSession, requireWriteSession } from "@/lib/api";
 import { applyStockMovement } from "@/lib/stock";
-import { StockMovement } from "@/lib/models/StockMovement";
-import { Material } from "@/lib/models/Material";
-import { Party } from "@/lib/models/Party";
-import { Purchase } from "@/lib/models/Purchase";
+import { STOCK_TYPES, StockMovement } from "@/lib/models/StockMovement";
 
 const schema = z.object({
   materialId: z.string().min(1),
@@ -21,6 +18,8 @@ const schema = z.object({
   sourceMovementId: z.string().optional(),
 });
 
+const ALLOWED_STOCK_TYPES = new Set<string>(STOCK_TYPES);
+
 export async function GET(req: Request) {
   const { error } = await requireSession();
   if (error) return error;
@@ -34,8 +33,12 @@ export async function GET(req: Request) {
   const filter: Record<string, unknown> = {};
   if (materialId) filter.materialId = materialId;
   if (type) {
-    const types = type.split(",").map((t) => t.trim()).filter(Boolean);
-    filter.type = types.length > 1 ? { $in: types } : types[0];
+    const types = type
+      .split(",")
+      .map((t) => t.trim())
+      .filter((t) => ALLOWED_STOCK_TYPES.has(t));
+    if (types.length === 1) filter.type = types[0];
+    else if (types.length > 1) filter.type = { $in: types };
   }
   const items = await StockMovement.find(filter)
     .sort({ date: -1, createdAt: -1 })
@@ -49,7 +52,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const { error } = await requireSession();
+  const { error } = await requireWriteSession();
   if (error) return error;
 
   const body = await req.json();

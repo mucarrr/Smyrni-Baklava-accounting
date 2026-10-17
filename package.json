@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "seed:user": "tsx --env-file=.env.local scripts/seed-user.ts",
-    "reset:db": "tsx --env-file=.env.local scripts/reset-db.ts"
+    "reset:db": "ALLOW_DB_RESET=yes tsx --env-file=.env.local scripts/reset-db.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
