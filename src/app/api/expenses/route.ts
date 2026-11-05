@@ -84,6 +84,9 @@ export async function POST(req: Request) {
       entered.getUTCMonth() + 1,
       entered.getUTCDate()
     );
+    const recurringMonth = data.monthlyRecurring
+      ? `${due.getUTCFullYear()}-${String(due.getUTCMonth() + 1).padStart(2, "0")}`
+      : "";
     if (data.monthlyRecurring && istanbulNoon() < due) {
       return NextResponse.json(
         {
@@ -108,6 +111,7 @@ export async function POST(req: Request) {
       partyId: data.partyId || undefined,
       paidAmount: 0,
       recurringKey,
+      recurringMonth,
     });
 
     const populated = await Expense.findById(item._id)

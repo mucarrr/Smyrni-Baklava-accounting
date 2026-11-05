@@ -4,6 +4,7 @@ import "@/lib/models/register";
 interface MongooseCache {
   conn: typeof mongoose | null;
   promise: Promise<typeof mongoose> | null;
+  recurringReady?: boolean;
 }
 
 declare global {
@@ -30,5 +31,19 @@ export async function connectDb() {
   }
 
   cache.conn = await cache.promise;
+
+  // Düzenli gider çiftlerini temizle + unique (recurringKey, recurringMonth) index
+  if (!cache.recurringReady) {
+    try {
+      const { ensureRecurringExpenseConstraints } = await import(
+        "@/lib/expenses-recurring"
+      );
+      await ensureRecurringExpenseConstraints();
+      cache.recurringReady = true;
+    } catch (err) {
+      console.error("recurring constraints", err);
+    }
+  }
+
   return cache.conn;
 }

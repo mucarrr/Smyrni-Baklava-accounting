@@ -70,6 +70,11 @@ const ExpenseSchema = new Schema(
     /** Aylık otomatik ekleme tekrarı engellemek için: recurring:{id} | salary:{partyId} */
     recurringKey: { type: String, default: "", index: true },
     /**
+     * yyyy-MM — recurringKey ile birlikte unique (partial index ensureRecurringExpenseConstraints’ta).
+     * Aynı ayda aynı şablon/maaş iki kez yazılamasın diye.
+     */
+    recurringMonth: { type: String, default: "", index: true },
+    /**
      * Açılış gider borcu: kar-zarara yazılmaz, borç / ödeme için kullanılır
      */
     isOpening: { type: Boolean, default: false, index: true },
