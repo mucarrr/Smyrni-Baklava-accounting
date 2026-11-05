@@ -155,6 +155,22 @@ export default function GiderlerPage() {
     return [...CATEGORIES, ...Array.from(extra).sort((a, b) => a.localeCompare(b, "tr"))];
   }, [items, templates]);
 
+  const categorySelectOptions = useMemo(
+    () => [
+      ...categoryOptions.map((c) => ({
+        value: c,
+        label: upperTr(c),
+        keywords: c,
+      })),
+      {
+        value: NEW_CATEGORY,
+        label: "+ Yeni kategori…",
+        keywords: "yeni kategori",
+      },
+    ],
+    [categoryOptions]
+  );
+
   async function load() {
     const res = await fetch("/api/expenses");
     const data = await readJsonBody<ExpenseRow[]>(res);
@@ -606,12 +622,12 @@ export default function GiderlerPage() {
           className="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
         >
           <Field label="Kategori">
-            <select
-              className={inputClass}
+            <SearchableSelect
               value={categorySelect}
-              onChange={(e) => {
-                const next = e.target.value;
+              onChange={(next) => {
                 setCategorySelect(next);
+                // Arama sırasında value geçici boşalır — checkbox’a dokunma
+                if (!next) return;
                 if (next !== NEW_CATEGORY) {
                   setCustomCategory("");
                   if (!canRecurringCategory(next)) setMonthlyRecurring(false);
@@ -619,15 +635,11 @@ export default function GiderlerPage() {
                   setMonthlyRecurring(false);
                 }
               }}
+              options={categorySelectOptions}
+              placeholder="Harf yaz, kategori süzülür"
+              emptyText="Eşleşen kategori yok"
               required
-            >
-              {categoryOptions.map((c) => (
-                <option key={c} value={c}>
-                  {upperTr(c)}
-                </option>
-              ))}
-              <option value={NEW_CATEGORY}>+ Yeni kategori…</option>
-            </select>
+            />
           </Field>
           {categorySelect === NEW_CATEGORY ? (
             <Field label="Yeni kategori adı">
