@@ -41,9 +41,17 @@ const PARTY_KIND: Record<string, string> = {
   wholesale: "toptan",
   wholesale_teo: "toptan teo",
   person: "şahıs",
+  supplier: "tedarikçi",
 };
 
-type Scope = "all" | "store" | "wholesale" | "wholesale_teo" | "person" | "one";
+type Scope =
+  | "all"
+  | "store"
+  | "wholesale"
+  | "wholesale_teo"
+  | "person"
+  | "supplier"
+  | "one";
 
 type StatementSale = {
   id: string;
@@ -76,6 +84,7 @@ type DayRow = {
 };
 
 type Statement = {
+  mode?: "customer" | "supplier";
   party: {
     id: string;
     name: string;
@@ -96,6 +105,16 @@ type Statement = {
   daily: DayRow[];
 };
 
+function isSupplierMode(st: Statement | BulkResult) {
+  if ("statements" in st) {
+    return (
+      st.scope === "supplier" ||
+      st.statements[0]?.mode === "supplier"
+    );
+  }
+  return st.mode === "supplier";
+}
+
 type BulkResult = {
   scope: Scope;
   scopeLabel: string;
@@ -112,12 +131,16 @@ function monthBounds(ym: string) {
   return { from, to };
 }
 
-function appendSaleDetails(lines: string[], sales: StatementSale[]) {
+function appendSaleDetails(
+  lines: string[],
+  sales: StatementSale[],
+  supplier: boolean
+) {
   if (!sales.length) return;
-  lines.push("", "*Satış detayı:*");
+  lines.push("", supplier ? "*Alım detayı:*" : "*Satış detayı:*");
   for (const s of sales) {
     lines.push(
-      `${formatDateTr(s.date)} — sevkiyat ${formatEur(s.totalRevenue)}`
+      `${formatDateTr(s.date)} — ${supplier ? "alım" : "sevkiyat"} ${formatEur(s.totalRevenue)}`
     );
     if (s.lines?.length) {
       for (const l of s.lines) {
@@ -132,6 +155,12 @@ function appendSaleDetails(lines: string[], sales: StatementSale[]) {
 }
 
 function buildShareText(result: BulkResult): string {
+  const supplier = isSupplierMode(result);
+  const turnoverLabel = supplier ? "Alım (brüt)" : "Ciro (brüt)";
+  const paidLabel = supplier ? "Ödeme" : "Tahsilat";
+  const partyLabel = supplier ? "Tedarikçi" : "Müşteri";
+  const openingExtra = supplier ? "Açılış borcu (dönem)" : "Açılış alacağı (dönem)";
+
   const lines: string[] = [
     `*Smyrni — Hesap özeti*`,
     `${result.scopeLabel}`,
@@ -158,41 +187,41 @@ function buildShareText(result: BulkResult): string {
 
   if (result.statements.length > 1) {
     lines.push(
-      `Ciro (brüt): ${formatEur(totalSales)}`,
+      `${turnoverLabel}: ${formatEur(totalSales)}`,
       ...(totalOpeningSales > 0.0001
-        ? [`Açılış alacağı (dönem): ${formatEur(totalOpeningSales)}`]
+        ? [`${openingExtra}: ${formatEur(totalOpeningSales)}`]
         : []),
-      `Tahsilat: ${formatEur(totalPaid)}`,
+      `${paidLabel}: ${formatEur(totalPaid)}`,
       `*Toplam kalan borç: ${formatEur(totalClosing)}*`,
       "",
-      "*Müşteri | Tip | Ciro | Tahsilat | Borç:*"
+      `*${partyLabel} | Tip | ${turnoverLabel} | ${paidLabel} | Borç:*`
     );
     for (const st of result.statements) {
       lines.push(
         `${st.party.name} | ${st.party.typeLabel} | ${formatEur(st.periodCiroTotal ?? st.periodSalesTotal)} | ${formatEur(st.periodPaidTotal)} | ${formatEur(st.closingBalance)}`
       );
     }
-    // Toplu özet sonrası müşteri bazlı satış detayı (kısaltma truncateShareText ile)
     for (const st of result.statements) {
       if (!st.sales.length) continue;
       lines.push("", `*— ${st.party.name} —*`);
-      appendSaleDetails(lines, st.sales);
+      appendSaleDetails(lines, st.sales, st.mode === "supplier");
     }
   } else if (result.statements[0]) {
     const data = result.statements[0];
+    const sup = data.mode === "supplier";
     lines.push(
       `${data.party.name} (${data.party.typeLabel})`,
       `Açılış: ${formatEur(data.openingBalance)}`,
-      `Ciro (brüt): ${formatEur(data.periodCiroTotal ?? data.periodSalesTotal)}`,
+      `${sup ? "Alım (brüt)" : "Ciro (brüt)"}: ${formatEur(data.periodCiroTotal ?? data.periodSalesTotal)}`,
       ...(data.periodOpeningSalesTotal > 0.0001
         ? [
-            `Açılış alacağı (dönem): ${formatEur(data.periodOpeningSalesTotal)}`,
+            `${sup ? "Açılış borcu (dönem)" : "Açılış alacağı (dönem)"}: ${formatEur(data.periodOpeningSalesTotal)}`,
           ]
         : []),
-      `Tahsilat: ${formatEur(data.periodPaidTotal)}`,
+      `${sup ? "Ödeme" : "Tahsilat"}: ${formatEur(data.periodPaidTotal)}`,
       `*Kalan borç: ${formatEur(data.closingBalance)}*`
     );
-    appendSaleDetails(lines, data.sales);
+    appendSaleDetails(lines, data.sales, sup);
     if (data.daily.length) {
       lines.push("", "*Günlük özet:*");
       for (const d of data.daily) {
@@ -202,12 +231,12 @@ function buildShareText(result: BulkResult): string {
         const pay =
           d.paidTotal > 0 ? ` | ödeme ${formatEur(d.paidTotal)}` : "";
         lines.push(
-          `${formatDateTr(d.dateKey)}: ${products} | satış ${formatEur(d.salesTotal)}${pay}`
+          `${formatDateTr(d.dateKey)}: ${products} | ${sup ? "alım" : "satış"} ${formatEur(d.salesTotal)}${pay}`
         );
       }
     }
     if (data.payments.length) {
-      lines.push("", "*Tahsilatlar:*");
+      lines.push("", sup ? "*Ödemeler:*" : "*Tahsilatlar:*");
       for (const p of data.payments) {
         lines.push(
           `${formatDateTr(p.date)}: ${formatEur(p.amount)} (${p.methodLabel})`
@@ -252,7 +281,7 @@ export default function HesapOzetiPage() {
   );
 
   useEffect(() => {
-    fetch("/api/parties?type=store,wholesale,wholesale_teo,person")
+    fetch("/api/parties?type=store,wholesale,wholesale_teo,person,supplier")
       .then((r) => readJsonBody(r))
       .then((list) => {
         if (Array.isArray(list)) setParties(list);
@@ -262,7 +291,7 @@ export default function HesapOzetiPage() {
   async function loadStatement(e?: React.FormEvent) {
     e?.preventDefault();
     if (scope === "one" && !partyId) {
-      setError("Müşteri seç");
+      setError("Cari seç");
       return;
     }
     setLoading(true);
@@ -339,11 +368,14 @@ export default function HesapOzetiPage() {
       <div className="print:hidden">
         <PageHeader
           title="Hesap özeti"
-          description="Tümü / şube / toptan / toptan TEO / şahıs veya tek müşteri için dönem satış, tahsilat ve bakiye."
+          description="Müşteri (satış/tahsilat) veya tedarikçi (alım/ödeme) dönem bakiyesi."
           actions={
             <div className="flex flex-wrap gap-2">
               <Link href="/alacaklar" className={btnGhost}>
                 Alacaklar
+              </Link>
+              <Link href="/borclar" className={btnGhost}>
+                Borçlar
               </Link>
               <Link href="/tepsi" className={btnGhost}>
                 Günlük satışlar
@@ -377,15 +409,16 @@ export default function HesapOzetiPage() {
                   setData(null);
                 }}
               >
-                <option value="all">Tümü</option>
+                <option value="all">Tümü (müşteri)</option>
                 <option value="store">Şube</option>
                 <option value="wholesale">Toptan</option>
                 <option value="wholesale_teo">Toptan TEO</option>
                 <option value="person">Şahıs</option>
-                <option value="one">Tek müşteri</option>
+                <option value="supplier">Tedarikçiler</option>
+                <option value="one">Tek cari</option>
               </select>
             </Field>
-            <Field label="Müşteri">
+            <Field label="Cari">
               <SearchableSelect
                 value={partyId}
                 onChange={(id) => {
@@ -394,7 +427,7 @@ export default function HesapOzetiPage() {
                   if (id) setScope("one");
                 }}
                 options={partyOptions}
-                placeholder="Harf yaz, müşteri süzülür"
+                placeholder="Harf yaz, cari süzülür"
               />
             </Field>
             <Field label="AFM">
@@ -495,7 +528,8 @@ export default function HesapOzetiPage() {
             <h2 className="font-medium">{data.scopeLabel}</h2>
             <p className="text-sm text-(--muted)">
               {formatDateTr(data.from)} – {formatDateTr(data.to)} ·{" "}
-              {data.statements.length} müşteri
+              {data.statements.length}{" "}
+              {isSupplierMode(data) ? "tedarikçi" : "müşteri"}
             </p>
           </div>
 
@@ -507,12 +541,18 @@ export default function HesapOzetiPage() {
                 tone="gold"
               />
               <SummaryCard
-                label="Toplam ciro (brüt)"
+                label={
+                  isSupplierMode(data)
+                    ? "Toplam alım (brüt)"
+                    : "Toplam ciro (brüt)"
+                }
                 value={totals.sales}
                 tone="green"
               />
               <SummaryCard
-                label="Toplam tahsilat"
+                label={
+                  isSupplierMode(data) ? "Toplam ödeme" : "Toplam tahsilat"
+                }
                 value={totals.paid}
                 tone="blue"
               />
@@ -526,15 +566,21 @@ export default function HesapOzetiPage() {
           ) : null}
           {totals && totals.openingSales > 0.0001 ? (
             <p className="text-sm text-(--muted)">
-              Dönem açılış alacağı (ciroya dahil değil):{" "}
-              {formatEur(totals.openingSales)} — kar/zarar ile aynı ciro tanımı.
+              {isSupplierMode(data)
+                ? "Dönem açılış borcu (alıma dahil değil): "
+                : "Dönem açılış alacağı (ciroya dahil değil): "}
+              {formatEur(totals.openingSales)}
+              {isSupplierMode(data)
+                ? ""
+                : " — kar/zarar ile aynı ciro tanımı."}
             </p>
           ) : null}
 
           {data.statements.length ? (
             <Panel className="overflow-x-auto print:border print:p-2">
               <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-2 text-sm font-semibold text-white">
-                Aylık özet — müşteri listesi
+                Aylık özet —{" "}
+                {isSupplierMode(data) ? "tedarikçi listesi" : "müşteri listesi"}
               </h3>
               <p className="mb-3 text-xs text-(--muted)">
                 Dönem: {formatDateTr(data.from)} – {formatDateTr(data.to)}
@@ -542,13 +588,17 @@ export default function HesapOzetiPage() {
               <table className="w-full min-w-140 text-left text-sm">
                 <thead className="bg-[#e7f0f8] text-[#163a66]">
                   <tr>
-                    <th className="px-2 py-1.5 font-medium">Müşteri</th>
+                    <th className="px-2 py-1.5 font-medium">
+                      {isSupplierMode(data) ? "Tedarikçi" : "Müşteri"}
+                    </th>
                     <th className="px-2 py-1.5 font-medium">Tip</th>
                     <th className="px-2 py-1.5 text-right font-medium">Açılış</th>
                     <th className="px-2 py-1.5 text-right font-medium">
-                      Ciro (brüt)
+                      {isSupplierMode(data) ? "Alım (brüt)" : "Ciro (brüt)"}
                     </th>
-                    <th className="px-2 py-1.5 text-right font-medium">Tahsilat</th>
+                    <th className="px-2 py-1.5 text-right font-medium">
+                      {isSupplierMode(data) ? "Ödeme" : "Tahsilat"}
+                    </th>
                     <th className="px-2 py-1.5 text-right font-medium">
                       Kalan borç
                     </th>
@@ -612,7 +662,8 @@ export default function HesapOzetiPage() {
           ) : (
             <Panel>
               <p className="text-sm text-(--muted)">
-                Bu kapsamda aktif müşteri yok.
+                Bu kapsamda aktif{" "}
+                {isSupplierMode(data) ? "tedarikçi" : "müşteri"} yok.
               </p>
             </Panel>
           )}
@@ -642,6 +693,7 @@ function StatementBlock({
   statement: Statement;
   showTitle: boolean;
 }) {
+  const supplier = data.mode === "supplier";
   return (
     <>
       {showTitle ? (
@@ -665,11 +717,15 @@ function StatementBlock({
           tone="gold"
         />
         <SummaryCard
-          label="Dönem ciro (brüt)"
+          label={supplier ? "Dönem alım (brüt)" : "Dönem ciro (brüt)"}
           value={data.periodCiroTotal ?? data.periodSalesTotal}
           tone="green"
         />
-        <SummaryCard label="Dönem tahsilat" value={data.periodPaidTotal} tone="blue" />
+        <SummaryCard
+          label={supplier ? "Dönem ödeme" : "Dönem tahsilat"}
+          value={data.periodPaidTotal}
+          tone="blue"
+        />
         <SummaryCard
           label="Kapanış (kalan borç)"
           value={data.closingBalance}
@@ -679,7 +735,9 @@ function StatementBlock({
       </div>
       {data.periodOpeningSalesTotal > 0.0001 ? (
         <p className="text-sm text-(--muted)">
-          Dönem açılış alacağı (ciroya dahil değil):{" "}
+          {supplier
+            ? "Dönem açılış borcu (alıma dahil değil): "
+            : "Dönem açılış alacağı (ciroya dahil değil): "}
           {formatEur(data.periodOpeningSalesTotal)}
         </p>
       ) : null}
@@ -692,9 +750,13 @@ function StatementBlock({
           <thead className="bg-[#e7f3ec] text-[#143d2b]">
             <tr>
               <th className="pb-2">Tarih</th>
-              <th className="pb-2">Alınan ürünler</th>
-              <th className="pb-2">Satış (brüt)</th>
-              <th className="pb-2">Tahsilat</th>
+              <th className="pb-2">
+                {supplier ? "Alınan malzemeler" : "Satılan ürünler"}
+              </th>
+              <th className="pb-2">
+                {supplier ? "Alım (brüt)" : "Satış (brüt)"}
+              </th>
+              <th className="pb-2">{supplier ? "Ödeme" : "Tahsilat"}</th>
             </tr>
           </thead>
           <tbody>
@@ -755,17 +817,19 @@ function StatementBlock({
 
       <Panel className="overflow-x-auto print:border print:p-2">
         <h3 className="mb-2 rounded-md bg-[#9a6412] px-3 py-2 text-sm font-semibold text-white">
-          Satış detayı
+          {supplier ? "Alım detayı" : "Satış detayı"}
         </h3>
         <table className="w-full min-w-140 text-left text-sm">
           <thead className="bg-[#fbf3df] text-[#5c3b08]">
             <tr>
               <th className="pb-2">Tarih</th>
-              <th className="pb-2">Ürün</th>
+              <th className="pb-2">{supplier ? "Malzeme" : "Ürün"}</th>
               <th className="pb-2">Miktar</th>
               <th className="pb-2">Birim net</th>
               <th className="pb-2">Satır brüt</th>
-              <th className="pb-2">Sevkiyat brüt</th>
+              <th className="pb-2">
+                {supplier ? "Fatura brüt" : "Sevkiyat brüt"}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -791,7 +855,7 @@ function StatementBlock({
             {!data.sales.length ? (
               <tr>
                 <td colSpan={6} className="py-4 text-(--muted)">
-                  Satış yok.
+                  {supplier ? "Alım yok." : "Satış yok."}
                 </td>
               </tr>
             ) : null}
@@ -801,7 +865,7 @@ function StatementBlock({
 
       <Panel className="overflow-x-auto print:border print:p-2">
         <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-2 text-sm font-semibold text-white">
-          Tahsilatlar
+          {supplier ? "Ödemeler" : "Tahsilatlar"}
         </h3>
         <table className="w-full text-left text-sm">
           <thead className="bg-[#e7f0f8] text-[#163a66]">
@@ -824,7 +888,7 @@ function StatementBlock({
             {!data.payments.length ? (
               <tr>
                 <td colSpan={4} className="py-4 text-(--muted)">
-                  Tahsilat yok.
+                  {supplier ? "Ödeme yok." : "Tahsilat yok."}
                 </td>
               </tr>
             ) : null}
@@ -856,16 +920,15 @@ function SummaryCard({
   const colors = tone ? CARD_TONE[tone] : null;
   return (
     <div
-      className={`rounded-lg border px-3 py-3 ${colors || emphasize ? "" : "border-(--line) bg-(--panel)"}`}
+      className={`rounded-lg border px-3 py-3 ${colors || emphasize ? "border-black" : "border-(--line) bg-(--panel)"}`}
       style={
         colors
           ? {
               background: colors.soft,
               color: colors.ink,
-              borderColor: colors.soft,
             }
           : emphasize
-            ? { background: "#1f6b4a", color: "white", borderColor: "#1f6b4a" }
+            ? { background: "#1f6b4a", color: "white" }
             : undefined
       }
     >

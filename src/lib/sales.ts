@@ -1,7 +1,7 @@
 import { Product } from "@/lib/models/Product";
 import { PriceList } from "@/lib/models/Sale";
 import { unitCostForProduct } from "@/lib/stock";
-import { roundMoney, grossFromNet } from "@/lib/vat";
+import { roundMoney, grossFromNetByVatRate } from "@/lib/vat";
 
 export type SaleLineInput = {
   productId: string;
@@ -21,8 +21,7 @@ export async function buildSaleLines(
 ) {
   const invoiced = options.invoiced !== false;
   const lines = [];
-  let totalNet = 0;
-  let totalGross = 0;
+  const netByVat: { net: number; vatRate: number }[] = [];
   let totalCogs = 0;
 
   for (const line of inputLines) {
@@ -48,7 +47,6 @@ export async function buildSaleLines(
 
     const unitCost = await unitCostForProduct(line.productId);
     const lineNet = roundMoney(line.qty * unitPrice);
-    const lineGross = invoiced ? grossFromNet(lineNet, vatRate) : lineNet;
 
     lines.push({
       productId: line.productId,
@@ -57,15 +55,17 @@ export async function buildSaleLines(
       vatRate,
       unitCost,
     });
-    totalNet += lineNet;
-    totalGross += lineGross;
+    netByVat.push({ net: lineNet, vatRate });
     totalCogs += line.qty * unitCost;
   }
 
+  // KDV oran grubu toplamında yuvarlanır (satır satır değil) — eski satışlar DB’de olduğu gibi kalır
+  const { totalNet, totalGross } = grossFromNetByVatRate(netByVat);
+
   return {
     lines,
-    totalNet: roundMoney(totalNet),
-    totalGross: roundMoney(totalGross),
+    totalNet,
+    totalGross,
     totalCogs: roundMoney(totalCogs),
     invoiced,
   };

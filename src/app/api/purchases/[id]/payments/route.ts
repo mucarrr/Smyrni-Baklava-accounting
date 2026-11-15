@@ -5,6 +5,7 @@ import { requireSession, requireWriteSession } from "@/lib/api";
 import { Purchase } from "@/lib/models/Purchase";
 import { Payment } from "@/lib/models/Payment";
 import { roundMoney } from "@/lib/vat";
+import { settleSupplierExcess } from "@/lib/supplier-credit";
 
 const schema = z.object({
   amount: z.number().positive(),
@@ -19,7 +20,7 @@ function toUtcNoon(dateStr: string) {
   );
 }
 
-/** Faturaya sonradan ödeme */
+/** Faturaya sonradan ödeme — fazlası diğer borçlara / tedarikçi avansına */
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -44,11 +45,8 @@ export async function POST(
     const remaining = roundMoney(
       (purchase.totalGross ?? 0) - (purchase.paidAmount ?? 0)
     );
-    if (amount > remaining + 0.0001) {
-      throw new Error(
-        `Kalan borçtan fazla ödenemez (kalan: ${remaining.toFixed(2)} EUR)`
-      );
-    }
+    const applied = roundMoney(Math.min(amount, Math.max(remaining, 0)));
+    const excess = roundMoney(amount - applied);
 
     const date = toUtcNoon(parsed.data.date);
     const payment = await Payment.create({
@@ -58,19 +56,39 @@ export async function POST(
       method: parsed.data.method ?? "cash",
       date,
       purchaseId: purchase._id,
-      note: parsed.data.note?.trim()
-        || (purchase.isOpening ? "Açılış borcu ödemesi" : "Tedarikçi ödemesi"),
+      note:
+        parsed.data.note?.trim() ||
+        (excess > 0.0001
+          ? `${purchase.isOpening ? "Açılış borcu ödemesi" : "Tedarikçi ödemesi"} · fazla ${excess.toFixed(2)} EUR`
+          : purchase.isOpening
+            ? "Açılış borcu ödemesi"
+            : "Tedarikçi ödemesi"),
     });
 
-    purchase.paidAmount = roundMoney((purchase.paidAmount ?? 0) + amount);
+    purchase.paidAmount = roundMoney((purchase.paidAmount ?? 0) + applied);
     await purchase.save();
+
+    const settled =
+      excess > 0.0001
+        ? await settleSupplierExcess(
+            String(purchase.partyId),
+            excess,
+            String(purchase._id)
+          )
+        : { appliedToDebts: 0, creditAdded: 0, purchaseCredit: 0 };
 
     const populated = await Purchase.findById(purchase._id)
       .populate("partyId", "name")
       .lean();
 
     return NextResponse.json(
-      { payment, purchase: populated },
+      {
+        payment,
+        purchase: populated,
+        appliedToOtherDebts: settled.appliedToDebts,
+        creditAdded: settled.creditAdded,
+        purchaseCredit: settled.purchaseCredit,
+      },
       { status: 201 }
     );
   } catch (e) {

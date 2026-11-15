@@ -5,6 +5,7 @@ import { Sale } from "@/lib/models/Sale";
 import { Payment } from "@/lib/models/Payment";
 import { Party } from "@/lib/models/Party";
 import { roundMoney } from "@/lib/vat";
+import { openReceivableMatch } from "@/lib/open-sales";
 
 const TYPE_LABEL: Record<string, string> = {
   store: "Şube",
@@ -21,9 +22,9 @@ export async function GET() {
   try {
     await connectDb();
 
-    const sales = await Sale.find()
+    // limit(400) eski açık borçları kesiyordu — sadece kalanı olanları çek
+    const sales = await Sale.find(openReceivableMatch())
       .sort({ date: -1 })
-      .limit(400)
       .populate("partyId", "name type")
       .populate("lines.productId", "name")
       .lean();

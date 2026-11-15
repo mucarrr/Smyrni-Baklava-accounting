@@ -596,11 +596,6 @@ export default function AlimlarPage() {
       setMsg("Ödeme tutarı zorunlu");
       return;
     }
-    if (amount > selectedRemaining + 0.0001) {
-      setMsgError(true);
-      setMsg(`Kalan borçtan fazla olamaz (${formatEur(selectedRemaining)})`);
-      return;
-    }
     setPayBusy(true);
     const res = await fetch(`/api/purchases/${payPurchaseId}/payments`, {
       method: "POST",
@@ -611,15 +606,30 @@ export default function AlimlarPage() {
         method: payMethod,
       }),
     });
-    const data = await readJsonBody<{ purchase?: PurchaseRow }>(res);
+    const data = await readJsonBody<{
+      purchase?: PurchaseRow;
+      appliedToOtherDebts?: number;
+      creditAdded?: number;
+    }>(res);
     setPayBusy(false);
     if (!res.ok) {
       setMsgError(true);
       setMsg(jsonErrorMessage(data, "Ödeme kaydedilemedi"));
       return;
     }
+    const bits = ["Ödeme kaydedildi"];
+    if ((data?.appliedToOtherDebts ?? 0) > 0.0001) {
+      bits.push(
+        `${formatEur(data?.appliedToOtherDebts ?? 0)} diğer borca yazıldı`
+      );
+    }
+    if ((data?.creditAdded ?? 0) > 0.0001) {
+      bits.push(
+        `${formatEur(data?.creditAdded ?? 0)} sonraki alıma avans kaldı`
+      );
+    }
     setMsgError(false);
-    setMsg("Ödeme kaydedildi");
+    setMsg(bits.join(" · "));
     setPayAmount("");
     setPayDate(todayInputValue());
     setPayMethod("bank");
@@ -1065,7 +1075,7 @@ export default function AlimlarPage() {
               <Field
                 label={
                   selectedPayPurchase
-                    ? `Tutar (kalan ${formatEur(selectedRemaining)})`
+                    ? `Tutar (kalan ${formatEur(selectedRemaining)}, fazlası diğer borca / sonraki alıma)`
                     : "Tutar"
                 }
               >
@@ -1074,7 +1084,6 @@ export default function AlimlarPage() {
                   type="number"
                   step="any"
                   min="0"
-                  max={selectedRemaining || undefined}
                   value={payAmount}
                   onChange={(e) => setPayAmount(e.target.value)}
                   required

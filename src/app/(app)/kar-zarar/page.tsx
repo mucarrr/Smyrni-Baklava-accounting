@@ -579,11 +579,10 @@ function SummaryCard({
   const colors = CARD_TONE[emphasize ? "total" : tone];
   return (
     <div
-      className="rounded-lg border px-3 py-3"
+      className="rounded-lg border border-black px-3 py-3"
       style={{
         background: colors.soft,
         color: colors.ink,
-        borderColor: colors.soft,
       }}
     >
       <div
@@ -613,8 +612,8 @@ function PctCard({
 }) {
   return (
     <div
-      className="rounded-lg border px-3 py-3"
-      style={{ background: "#e7f0f8", color: "#163a66", borderColor: "#e7f0f8" }}
+      className="rounded-lg border border-black px-3 py-3"
+      style={{ background: "#e7f0f8", color: "#163a66" }}
     >
       <div className="mb-1 h-1 w-8 rounded-full bg-[#1d4e89]" />
       <div className="text-xs">{label}</div>

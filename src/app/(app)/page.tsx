@@ -640,11 +640,10 @@ function Stat({
   );
   const box = (
     <div
-      className="rounded-lg border px-3 py-3"
+      className="rounded-lg border border-black px-3 py-3"
       style={{
         background: colors.soft,
         color: colors.ink,
-        borderColor: colors.soft,
       }}
     >
       {inner}

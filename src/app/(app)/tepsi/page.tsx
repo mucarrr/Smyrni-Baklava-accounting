@@ -18,7 +18,7 @@ import {
   dateInputToIso,
   toDateInputValue,
 } from "@/lib/utils";
-import { roundMoney, grossFromNet } from "@/lib/vat";
+import { roundMoney, grossFromNetByVatRate } from "@/lib/vat";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { useRegisterShare } from "@/components/share/ShareContext";
 import { readJsonBody, jsonErrorMessage } from "@/lib/http";
@@ -187,8 +187,7 @@ export default function TepsiPage() {
   );
 
   const draftTotal = useMemo(() => {
-    let net = 0;
-    let gross = 0;
+    const netByVat: { net: number; vatRate: number }[] = [];
     for (const l of lines) {
       const qty = Number(l.qty);
       if (!(l.productId && qty > 0)) continue;
@@ -204,14 +203,10 @@ export default function TepsiPage() {
           ? p.vatRate
           : 0.13
         : 0;
-      const lineNet = roundMoney(qty * price);
-      net += lineNet;
-      gross += invoiced ? grossFromNet(lineNet, vat) : lineNet;
+      netByVat.push({ net: roundMoney(qty * price), vatRate: vat });
     }
-    return {
-      net: roundMoney(net),
-      gross: roundMoney(gross),
-    };
+    const { totalNet, totalGross } = grossFromNetByVatRate(netByVat);
+    return { net: totalNet, gross: totalGross };
   }, [lines, products, invoiced, partyPrices]);
 
   const openSales = useMemo(

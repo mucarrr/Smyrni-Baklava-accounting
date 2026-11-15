@@ -40,6 +40,8 @@ const PartySchema = new Schema(
     salaryCredit: { type: Number, default: 0, min: 0 },
     /** Fazla müşteri tahsilatı; sonraki sevkiyata düşülür */
     saleCredit: { type: Number, default: 0, min: 0 },
+    /** Fazla tedarikçi ödemesi; sonraki alımdan düşülür */
+    purchaseCredit: { type: Number, default: 0, min: 0 },
     active: { type: Boolean, default: true },
   },
   { timestamps: true }

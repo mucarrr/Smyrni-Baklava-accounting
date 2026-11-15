@@ -134,6 +134,9 @@ export default function StokPage() {
     unitPrice: "",
   });
   const [editBusy, setEditBusy] = useState(false);
+  const [editingConsumeId, setEditingConsumeId] = useState<string | null>(null);
+  const [consumeDraft, setConsumeDraft] = useState({ month: "", qty: "" });
+  const [consumeBusy, setConsumeBusy] = useState(false);
 
   async function load() {
     const [matRes, openRes, useRes] = await Promise.all([
@@ -159,6 +162,23 @@ export default function StokPage() {
       const src = c.sourceMovementId ? String(c.sourceMovementId) : "";
       if (!src) continue;
       map.set(src, (map.get(src) ?? 0) + Math.abs(c.qty));
+    }
+    return map;
+  }, [consumes]);
+
+  const consumesByOpening = useMemo(() => {
+    const map = new Map<string, StockMovement[]>();
+    for (const c of consumes) {
+      const src = c.sourceMovementId ? String(c.sourceMovementId) : "";
+      if (!src) continue;
+      const list = map.get(src) ?? [];
+      list.push(c);
+      map.set(src, list);
+    }
+    for (const list of map.values()) {
+      list.sort(
+        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+      );
     }
     return map;
   }, [consumes]);
@@ -238,8 +258,10 @@ export default function StokPage() {
             (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
           );
 
-        /** Stok listesinde kalan > 0; ayrıntıda hepsi görünür */
-        const visibleRows = rows.filter((r) => r.remainingQty > 0.0001);
+        /** Kalanı olanlar + kullanımı olanlar (yanlış kullanımı düzeltebilsin) */
+        const visibleRows = rows.filter(
+          (r) => r.remainingQty > 0.0001 || r.usedQty > 0.0001
+        );
 
         const codes = [
           ...new Set(
@@ -512,6 +534,83 @@ export default function StokPage() {
       return;
     }
     setUsedRowError((prev) => ({ ...prev, [rowId]: "" }));
+  }
+
+  function consumeMonthOf(c: StockMovement) {
+    return toDateInputValue(c.date).slice(0, 7);
+  }
+
+  function startEditConsume(c: StockMovement) {
+    setEditingConsumeId(c._id);
+    setConsumeDraft({
+      month: consumeMonthOf(c) || currentMonthInput(),
+      qty: String(Math.abs(c.qty)),
+    });
+  }
+
+  function cancelEditConsume() {
+    setEditingConsumeId(null);
+    setConsumeDraft({ month: "", qty: "" });
+  }
+
+  async function saveConsumeEdit() {
+    if (!editingConsumeId) return;
+    if (!consumeDraft.month.trim()) {
+      setMsgError(true);
+      setMsg("Kullanım ayı seç");
+      return;
+    }
+    const qty = Number(consumeDraft.qty);
+    if (!(qty > 0) || Number.isNaN(qty)) {
+      setMsgError(true);
+      setMsg("Geçerli miktar gir");
+      return;
+    }
+    setConsumeBusy(true);
+    const res = await fetch(`/api/stock-movements/${editingConsumeId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        date: consumeDraft.month,
+        qty,
+      }),
+    });
+    const data = await readJsonBody(res);
+    setConsumeBusy(false);
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg(jsonErrorMessage(data, "Kullanım güncellenemedi"));
+      return;
+    }
+    setMsgError(false);
+    setMsg("Kullanım güncellendi");
+    cancelEditConsume();
+    load();
+  }
+
+  async function removeConsume(c: StockMovement, unit: string) {
+    if (
+      !window.confirm(
+        `${formatQty(Math.abs(c.qty), unit)} kullanım silinsin mi? Stok geri yazılır.`
+      )
+    ) {
+      return;
+    }
+    setConsumeBusy(true);
+    const res = await fetch(`/api/stock-movements/${c._id}`, {
+      method: "DELETE",
+    });
+    const data = await readJsonBody(res);
+    setConsumeBusy(false);
+    if (!res.ok) {
+      setMsgError(true);
+      setMsg(jsonErrorMessage(data, "Kullanım silinemedi"));
+      return;
+    }
+    if (editingConsumeId === c._id) cancelEditConsume();
+    setMsgError(false);
+    setMsg("Kullanım silindi — stok geri yazıldı");
+    load();
   }
 
   function detailHref(nameKey: string) {
@@ -1073,7 +1172,120 @@ export default function StokPage() {
                                   {isEditing ? (
                                     <span className="text-(--muted)">—</span>
                                   ) : (
-                                    <div>
+                                    <div className="space-y-1.5">
+                                      {(consumesByOpening.get(r._id) ?? []).map(
+                                        (c) => {
+                                          const isConsumeEdit =
+                                            editingConsumeId === c._id;
+                                          return (
+                                            <div
+                                              key={c._id}
+                                              className="rounded border border-(--line) bg-(--bg) px-1.5 py-1"
+                                            >
+                                              {isConsumeEdit ? (
+                                                <div className="flex min-w-0 flex-col gap-1">
+                                                  <input
+                                                    className={`${inputClass} box-border max-w-full min-w-0 w-full px-1.5 py-1 text-xs`}
+                                                    type="month"
+                                                    value={consumeDraft.month}
+                                                    onChange={(e) =>
+                                                      setConsumeDraft((d) => ({
+                                                        ...d,
+                                                        month: e.target.value,
+                                                      }))
+                                                    }
+                                                  />
+                                                  <div className="flex min-w-0 items-center gap-1">
+                                                    <input
+                                                      className={`${inputClass} box-border max-w-full min-w-0 flex-1 px-1.5 py-1 text-xs`}
+                                                      type="number"
+                                                      step="any"
+                                                      min="0"
+                                                      value={consumeDraft.qty}
+                                                      onChange={(e) =>
+                                                        setConsumeDraft((d) => ({
+                                                          ...d,
+                                                          qty: e.target.value,
+                                                        }))
+                                                      }
+                                                    />
+                                                    <button
+                                                      type="button"
+                                                      className={`${btnPrimary} shrink-0 px-2 py-1 text-xs`}
+                                                      disabled={consumeBusy}
+                                                      onClick={saveConsumeEdit}
+                                                    >
+                                                      Kaydet
+                                                    </button>
+                                                    <button
+                                                      type="button"
+                                                      className={`${btnGhost} shrink-0 px-2 py-1 text-xs`}
+                                                      disabled={consumeBusy}
+                                                      onClick={cancelEditConsume}
+                                                    >
+                                                      İptal
+                                                    </button>
+                                                  </div>
+                                                </div>
+                                              ) : (
+                                                <div className="flex min-w-0 items-center gap-1 text-xs">
+                                                  <span className="min-w-0 flex-1 truncate">
+                                                    {consumeMonthOf(c) || "—"} ·{" "}
+                                                    {formatQty(
+                                                      Math.abs(c.qty),
+                                                      r.unit
+                                                    )}
+                                                  </span>
+                                                  <button
+                                                    type="button"
+                                                    title="Kullanımı düzenle"
+                                                    aria-label="Kullanımı düzenle"
+                                                    className="rounded p-1 text-(--muted) hover:bg-(--accent-soft) hover:text-(--accent)"
+                                                    disabled={consumeBusy}
+                                                    onClick={() =>
+                                                      startEditConsume(c)
+                                                    }
+                                                  >
+                                                    <svg
+                                                      xmlns="http://www.w3.org/2000/svg"
+                                                      viewBox="0 0 20 20"
+                                                      fill="currentColor"
+                                                      className="h-3.5 w-3.5"
+                                                      aria-hidden
+                                                    >
+                                                      <path d="M2.695 14.763l-1.262 3.154a.5.5 0 00.65.65l3.155-1.262a4 4 0 001.343-.885L17.5 5.5a2.121 2.121 0 00-3-3L3.58 13.42a4 4 0 00-.885 1.343z" />
+                                                    </svg>
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    title="Kullanımı sil"
+                                                    aria-label="Kullanımı sil"
+                                                    className="rounded p-1 text-red-700 hover:bg-red-50"
+                                                    disabled={consumeBusy}
+                                                    onClick={() =>
+                                                      removeConsume(c, r.unit)
+                                                    }
+                                                  >
+                                                    <svg
+                                                      xmlns="http://www.w3.org/2000/svg"
+                                                      viewBox="0 0 20 20"
+                                                      fill="currentColor"
+                                                      className="h-3.5 w-3.5"
+                                                      aria-hidden
+                                                    >
+                                                      <path
+                                                        fillRule="evenodd"
+                                                        d="M8.75 1A2.75 2.75 0 006 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 10.23 1.482l.149-.022.341 10.174A1.75 1.75 0 006.105 16.5h7.79a1.75 1.75 0 001.75-1.875l.341-10.174.149.022a.75.75 0 00.23-1.482A41.03 41.03 0 0014 4.193V3.75A2.75 2.75 0 0011.25 1h-2.5zM10 4c.784 0 1.569.042 2.35.124V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.374A41.13 41.13 0 0110 4zM8.58 7.72a.75.75 0 00-1.5.06l.3 7.5a.75.75 0 101.5-.06l-.3-7.5zm4.34.06a.75.75 0 10-1.5-.06l-.3 7.5a.75.75 0 101.5.06l.3-7.5z"
+                                                        clipRule="evenodd"
+                                                      />
+                                                    </svg>
+                                                  </button>
+                                                </div>
+                                              )}
+                                            </div>
+                                          );
+                                        }
+                                      )}
                                       <form
                                         className="flex min-w-0 flex-col gap-1"
                                         onSubmit={(e) =>

@@ -9,10 +9,11 @@ const SCOPES = [
   "wholesale",
   "wholesale_teo",
   "person",
+  "supplier",
   "one",
 ] as const;
 
-/** Toplu / filtreli hesap özeti: Tümü, Şube, Toptan, Toptan TEO veya tek müşteri */
+/** Toplu / filtreli hesap özeti: müşteri grupları, tedarikçiler veya tek cari */
 export async function GET(req: Request) {
   const { error } = await requireSession();
   if (error) return error;

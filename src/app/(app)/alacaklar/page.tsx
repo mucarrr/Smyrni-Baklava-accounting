@@ -365,112 +365,6 @@ export default function AlacaklarPage() {
             />
           </div>
 
-          <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
-              Tüm kalemler
-            </h3>
-            <table className="w-full min-w-140 text-left text-sm">
-              <thead className="tone-blue">
-                <tr>
-                  <th className="pb-2 font-medium">Tarih</th>
-                  <th className="pb-2 font-medium">Tür</th>
-                  <th className="pb-2 font-medium">Müşteri</th>
-                  <th className="pb-2 font-medium">Detay</th>
-                  <th className="pb-2 font-medium">Kalan</th>
-                  <th className="pb-2 font-medium">Not</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.allItems.map((row) => (
-                  <tr key={row.id} className="border-t border-(--line)">
-                    <td className="py-2">{formatDateTr(row.date)}</td>
-                    <td className="py-2">{row.kindLabel}</td>
-                    <td className="py-2 font-medium">{row.name}</td>
-                    <td className="py-2 text-(--muted)">{row.detail}</td>
-                    <td className="py-2 font-medium">
-                      {formatEur(row.amount)}
-                    </td>
-                    <td className="py-2 text-xs text-(--muted)">{row.note}</td>
-                  </tr>
-                ))}
-                {!data.allItems.length ? (
-                  <tr>
-                    <td colSpan={6} className="py-4 text-(--muted)">
-                      Açık alacak yok.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </Panel>
-
-          <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
-              Açık satışlar / açılış
-            </h3>
-            <table className="w-full min-w-140 text-left text-sm">
-              <thead className="tone-green">
-                <tr>
-                  <th className="pb-2 font-medium">Tarih</th>
-                  <th className="pb-2 font-medium">Müşteri</th>
-                  <th className="pb-2 font-medium">Tür</th>
-                  <th className="pb-2 font-medium">Detay</th>
-                  <th className="pb-2 font-medium">Tutar</th>
-                  <th className="pb-2 font-medium">Tahsil</th>
-                  <th className="pb-2 font-medium">Kalan</th>
-                  <th className="pb-2 font-medium print:hidden w-28" />
-                </tr>
-              </thead>
-              <tbody>
-                {data.openSales.map((s) => (
-                  <tr key={s.id} className="border-t border-(--line)">
-                    <td className="py-2">{formatDateTr(s.date)}</td>
-                    <td className="py-2">{s.partyName}</td>
-                    <td className="py-2">{s.partyTypeLabel}</td>
-                    <td className="py-2 text-(--muted)">
-                      {s.detail}
-                      {s.isOpening ? (
-                        <span className="ml-1 text-xs">(açılış)</span>
-                      ) : null}
-                    </td>
-                    <td className="py-2">{formatEur(s.total)}</td>
-                    <td className="py-2">{formatEur(s.paid)}</td>
-                    <td className="py-2 font-medium">
-                      {formatEur(s.remaining)}
-                    </td>
-                    <td className="py-2 print:hidden">
-                      <div className="flex flex-wrap gap-1">
-                        <button
-                          type="button"
-                          className={`${btnGhost} px-2 py-1 text-xs`}
-                          disabled={busy}
-                          onClick={() => startEdit(s)}
-                        >
-                          Düzenle
-                        </button>
-                        <button
-                          type="button"
-                          className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
-                          disabled={busy}
-                          onClick={() => removeRow(s)}
-                        >
-                          Sil
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-                {!data.openSales.length ? (
-                  <tr>
-                    <td colSpan={8} className="py-4 text-(--muted)">
-                      Açık satış alacağı yok.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </Panel>
-
           {(data.credits ?? []).length ? (
             <Panel className="overflow-x-auto print:border print:p-2">
               <h3 className="mb-2 rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
@@ -681,6 +575,116 @@ export default function AlacaklarPage() {
         </form>
       </Panel>
 </div>
+
+      {data ? (
+        <div className="mt-4 space-y-4 print:hidden">
+          <Panel className="overflow-x-auto print:border print:p-2">
+            <h3 className="mb-2 rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
+              Açık satışlar / açılış
+            </h3>
+            <table className="w-full min-w-140 text-left text-sm">
+              <thead className="tone-green">
+                <tr>
+                  <th className="pb-2 font-medium">Tarih</th>
+                  <th className="pb-2 font-medium">Müşteri</th>
+                  <th className="pb-2 font-medium">Tür</th>
+                  <th className="pb-2 font-medium">Detay</th>
+                  <th className="pb-2 font-medium">Tutar</th>
+                  <th className="pb-2 font-medium">Tahsil</th>
+                  <th className="pb-2 font-medium">Kalan</th>
+                  <th className="pb-2 font-medium print:hidden w-28" />
+                </tr>
+              </thead>
+              <tbody>
+                {data.openSales.map((s) => (
+                  <tr key={s.id} className="border-t border-(--line)">
+                    <td className="py-2">{formatDateTr(s.date)}</td>
+                    <td className="py-2">{s.partyName}</td>
+                    <td className="py-2">{s.partyTypeLabel}</td>
+                    <td className="py-2 text-(--muted)">
+                      {s.detail}
+                      {s.isOpening ? (
+                        <span className="ml-1 text-xs">(açılış)</span>
+                      ) : null}
+                    </td>
+                    <td className="py-2">{formatEur(s.total)}</td>
+                    <td className="py-2">{formatEur(s.paid)}</td>
+                    <td className="py-2 font-medium">
+                      {formatEur(s.remaining)}
+                    </td>
+                    <td className="py-2 print:hidden">
+                      <div className="flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          className={`${btnGhost} px-2 py-1 text-xs`}
+                          disabled={busy}
+                          onClick={() => startEdit(s)}
+                        >
+                          Düzenle
+                        </button>
+                        <button
+                          type="button"
+                          className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                          disabled={busy}
+                          onClick={() => removeRow(s)}
+                        >
+                          Sil
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {!data.openSales.length ? (
+                  <tr>
+                    <td colSpan={8} className="py-4 text-(--muted)">
+                      Açık satış alacağı yok.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </Panel>
+
+          <Panel className="overflow-x-auto print:border print:p-2">
+            <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
+              Tüm kalemler
+            </h3>
+            <table className="w-full min-w-140 text-left text-sm">
+              <thead className="tone-blue">
+                <tr>
+                  <th className="pb-2 font-medium">Tarih</th>
+                  <th className="pb-2 font-medium">Tür</th>
+                  <th className="pb-2 font-medium">Müşteri</th>
+                  <th className="pb-2 font-medium">Detay</th>
+                  <th className="pb-2 font-medium">Kalan</th>
+                  <th className="pb-2 font-medium">Not</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.allItems.map((row) => (
+                  <tr key={row.id} className="border-t border-(--line)">
+                    <td className="py-2">{formatDateTr(row.date)}</td>
+                    <td className="py-2">{row.kindLabel}</td>
+                    <td className="py-2 font-medium">{row.name}</td>
+                    <td className="py-2 text-(--muted)">{row.detail}</td>
+                    <td className="py-2 font-medium">
+                      {formatEur(row.amount)}
+                    </td>
+                    <td className="py-2 text-xs text-(--muted)">{row.note}</td>
+                  </tr>
+                ))}
+                {!data.allItems.length ? (
+                  <tr>
+                    <td colSpan={6} className="py-4 text-(--muted)">
+                      Açık alacak yok.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </Panel>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -839,12 +843,12 @@ function SummaryCard({
 }) {
   return (
     <div
-      className={`rounded-lg border px-3 py-3 ${tone || emphasize ? "" : "border-(--line) bg-(--panel)"}`}
+      className={`rounded-lg border px-3 py-3 ${tone || emphasize ? "border-black" : "border-(--line) bg-(--panel)"}`}
       style={
         tone
-          ? { background: tone.soft, color: tone.ink, borderColor: tone.soft }
+          ? { background: tone.soft, color: tone.ink }
           : emphasize
-            ? { background: "#1d4e89", color: "white", borderColor: "#1d4e89" }
+            ? { background: "#1d4e89", color: "white" }
             : undefined
       }
     >

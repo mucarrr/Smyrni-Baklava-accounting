@@ -455,490 +455,140 @@ export default function BorclarPage() {
 
           <DebtsPrint data={data} />
 
+          {/* Üst: PDF ile aynı özet sırası */}
           <div className="print:hidden space-y-4">
-          <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
-              Tüm kalemler
-            </h3>
-            <table className="w-full min-w-140 text-left text-sm">
-              <thead className="tone-blue">
-                <tr>
-                  <th className="pb-2 font-medium">Tarih</th>
-                  <th className="pb-2 font-medium">Tür</th>
-                  <th className="pb-2 font-medium">Ad / kategori</th>
-                  <th className="pb-2 font-medium">Detay</th>
-                  <th className="pb-2 font-medium">Tutar</th>
-                  <th className="pb-2 font-medium">Not</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.allItems.map((row) => (
-                  <tr
-                    key={`${row.source}-${row.id}`}
-                    className="border-t border-(--line)"
-                  >
-                    <td className="py-2">{formatDateTr(row.date)}</td>
-                    <td className="py-2">{row.kindLabel}</td>
-                    <td className="py-2 font-medium">{row.name}</td>
-                    <td className="py-2 text-(--muted)">{row.detail}</td>
-                    <td className="py-2 font-medium">
-                      {formatEur(row.amount)}
-                    </td>
-                    <td className="py-2 text-xs text-(--muted)">{row.note}</td>
-                  </tr>
-                ))}
-                {!data.allItems.length ? (
-                  <tr>
-                    <td colSpan={6} className="py-4 text-(--muted)">
-                      Açık borç yok.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </Panel>
-
-          <Panel className="overflow-x-auto print:border print:p-2">
-            <ScreenBand
-              title="Tedarikçi"
-              total={data.totals.supplierOpen}
-              tone={PRINT_TONES.supplier}
-            />
-            <table className="w-full min-w-140 text-left text-sm">
-              <thead className="tone-green">
-                <tr>
-                  <th className="pb-2 font-medium">Tarih</th>
-                  <th className="pb-2 font-medium">Tedarikçi</th>
-                  <th className="pb-2 font-medium">Fatura</th>
-                  <th className="pb-2 font-medium">Toplam</th>
-                  <th className="pb-2 font-medium">Ödenen</th>
-                  <th className="pb-2 font-medium">Kalan</th>
-                  <th className="pb-2 font-medium print:hidden w-28" />
-                </tr>
-              </thead>
-              <tbody>
-                {data.supplierInvoices.map((p) => (
-                  <tr key={p.id} className="border-t border-(--line)">
-                    <td className="py-2">{formatDateTr(p.date)}</td>
-                    <td className="py-2">{p.partyName}</td>
-                    <td className="py-2">
-                      {p.detail}
-                      {p.isOpening ? (
-                        <span className="ml-1 text-xs text-(--muted)">
-                          (açılış)
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="py-2">{formatEur(p.total)}</td>
-                    <td className="py-2">{formatEur(p.paid)}</td>
-                    <td className="py-2 font-medium">
-                      {formatEur(p.remaining)}
-                    </td>
-                    <td className="py-2 print:hidden">
-                      {p.isOpening ? (
-                        <div className="flex flex-wrap gap-1">
-                          <button
-                            type="button"
-                            className={`${btnGhost} px-2 py-1 text-xs`}
-                            disabled={busy}
-                            onClick={() => startEditPurchase(p)}
-                          >
-                            Düzenle
-                          </button>
-                          <button
-                            type="button"
-                            className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
-                            disabled={busy}
-                            onClick={() =>
-                              removeOpening(
-                                p.id,
-                                "purchase",
-                                p.partyName,
-                                p.paid
-                              )
-                            }
-                          >
-                            Sil
-                          </button>
-                        </div>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-                {!data.supplierInvoices.length ? (
-                  <tr>
-                    <td colSpan={7} className="py-4 text-(--muted)">
-                      Açık tedarikçi faturası yok.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </Panel>
-
-          {data.supplierBalances.length ? (
-            <Panel className="overflow-x-auto print:border print:p-2">
-              <h3 className="mb-2 rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
-                Tedarikçi bakiyeleri
-              </h3>
-              <table className="w-full text-left text-sm">
-                <thead className="tone-green">
-                  <tr>
-                    <th className="pb-2 font-medium">Tedarikçi</th>
-                    <th className="pb-2 font-medium">Toplam borç</th>
-                    <th className="pb-2 font-medium">Ödenen</th>
-                    <th className="pb-2 font-medium">Kalan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.supplierBalances.map((s) => (
-                    <tr
-                      key={s.partyName}
-                      className="border-t border-(--line)"
-                    >
-                      <td className="py-2">{s.partyName}</td>
-                      <td className="py-2">{formatEur(s.total)}</td>
-                      <td className="py-2">{formatEur(s.paid)}</td>
-                      <td className="py-2 font-medium">
-                        {formatEur(s.remaining)}
-                      </td>
+            {data.supplierBalances.length ? (
+              <Panel className="overflow-x-auto">
+                <h3 className="mb-2 rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
+                  Tedarikçi bakiyeleri
+                </h3>
+                <table className="w-full text-left text-sm">
+                  <thead className="tone-green">
+                    <tr>
+                      <th className="pb-2 font-medium">Tedarikçi</th>
+                      <th className="pb-2 font-medium">Toplam borç</th>
+                      <th className="pb-2 font-medium">Ödenen</th>
+                      <th className="pb-2 font-medium">Kalan</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </Panel>
-          ) : null}
+                  </thead>
+                  <tbody>
+                    {data.supplierBalances.map((s) => (
+                      <tr
+                        key={s.partyName}
+                        className="border-t border-(--line)"
+                      >
+                        <td className="py-2">{s.partyName}</td>
+                        <td className="py-2">{formatEur(s.total)}</td>
+                        <td className="py-2">{formatEur(s.paid)}</td>
+                        <td className="py-2 font-medium">
+                          {formatEur(s.remaining)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Panel>
+            ) : null}
 
-          <Panel className="overflow-x-auto print:border print:p-2">
-            <ScreenBand
-              title="Şahıs"
-              total={data.totals.personOpen ?? 0}
-              tone={PRINT_TONES.person}
-            />
-            <table className="w-full min-w-140 text-left text-sm">
-              <thead className="tone-gold">
-                <tr>
-                  <th className="pb-2 font-medium">Tarih</th>
-                  <th className="pb-2 font-medium">Şahıs</th>
-                  <th className="pb-2 font-medium">Detay</th>
-                  <th className="pb-2 font-medium">Toplam</th>
-                  <th className="pb-2 font-medium">Ödenen</th>
-                  <th className="pb-2 font-medium">Kalan</th>
-                  <th className="pb-2 font-medium print:hidden w-28" />
-                </tr>
-              </thead>
-              <tbody>
-                {(data.personInvoices ?? []).map((p) => (
-                  <tr key={p.id} className="border-t border-(--line)">
-                    <td className="py-2">{formatDateTr(p.date)}</td>
-                    <td className="py-2">{p.partyName}</td>
-                    <td className="py-2">
-                      {p.detail}
-                      {p.isOpening ? (
-                        <span className="ml-1 text-xs text-(--muted)">
-                          (açılış)
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="py-2">{formatEur(p.total)}</td>
-                    <td className="py-2">{formatEur(p.paid)}</td>
-                    <td className="py-2 font-medium">
-                      {formatEur(p.remaining)}
-                    </td>
-                    <td className="py-2 print:hidden">
-                      {p.isOpening ? (
-                        <div className="flex flex-wrap gap-1">
-                          <button
-                            type="button"
-                            className={`${btnGhost} px-2 py-1 text-xs`}
-                            disabled={busy}
-                            onClick={() => startEditPurchase(p)}
-                          >
-                            Düzenle
-                          </button>
-                          <button
-                            type="button"
-                            className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
-                            disabled={busy}
-                            onClick={() =>
-                              removeOpening(
-                                p.id,
-                                "purchase",
-                                p.partyName,
-                                p.paid
-                              )
-                            }
-                          >
-                            Sil
-                          </button>
-                        </div>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-                {!(data.personInvoices ?? []).length ? (
-                  <tr>
-                    <td colSpan={7} className="py-4 text-(--muted)">
-                      Açık şahıs borcu yok.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </Panel>
-
-          {(data.personBalances ?? []).length ? (
-            <Panel className="overflow-x-auto print:border print:p-2">
-              <h3 className="mb-2 rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
-                Şahıs bakiyeleri
-              </h3>
-              <table className="w-full text-left text-sm">
-                <thead className="tone-gold">
-                  <tr>
-                    <th className="pb-2 font-medium">Şahıs</th>
-                    <th className="pb-2 font-medium">Toplam borç</th>
-                    <th className="pb-2 font-medium">Ödenen</th>
-                    <th className="pb-2 font-medium">Kalan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(data.personBalances ?? []).map((s) => (
-                    <tr
-                      key={s.partyName}
-                      className="border-t border-(--line)"
-                    >
-                      <td className="py-2">{s.partyName}</td>
-                      <td className="py-2">{formatEur(s.total)}</td>
-                      <td className="py-2">{formatEur(s.paid)}</td>
-                      <td className="py-2 font-medium">
-                        {formatEur(s.remaining)}
-                      </td>
+            {(data.personBalances ?? []).length ? (
+              <Panel className="overflow-x-auto">
+                <h3 className="mb-2 rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
+                  Şahıs bakiyeleri
+                </h3>
+                <table className="w-full text-left text-sm">
+                  <thead className="tone-gold">
+                    <tr>
+                      <th className="pb-2 font-medium">Şahıs</th>
+                      <th className="pb-2 font-medium">Toplam borç</th>
+                      <th className="pb-2 font-medium">Ödenen</th>
+                      <th className="pb-2 font-medium">Kalan</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </Panel>
-          ) : null}
+                  </thead>
+                  <tbody>
+                    {(data.personBalances ?? []).map((s) => (
+                      <tr
+                        key={s.partyName}
+                        className="border-t border-(--line)"
+                      >
+                        <td className="py-2">{s.partyName}</td>
+                        <td className="py-2">{formatEur(s.total)}</td>
+                        <td className="py-2">{formatEur(s.paid)}</td>
+                        <td className="py-2 font-medium">
+                          {formatEur(s.remaining)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Panel>
+            ) : null}
 
-          <Panel className="overflow-x-auto print:border print:p-2">
-            <ScreenBand
-              title="Sabit gider"
-              total={data.totals.expenseOpen}
-              tone={PRINT_TONES.expense}
-            />
-            <table className="w-full min-w-140 text-left text-sm">
-              <thead className="tone-rose">
-                <tr>
-                  <th className="pb-2 font-medium">Tarih</th>
-                  <th className="pb-2 font-medium">Kategori</th>
-                  <th className="pb-2 font-medium">Açıklama</th>
-                  <th className="pb-2 font-medium">Borç</th>
-                  <th className="pb-2 font-medium">Ödenen</th>
-                  <th className="pb-2 font-medium">Kalan</th>
-                  <th className="pb-2 font-medium print:hidden w-28" />
-                </tr>
-              </thead>
-              <tbody>
-                {data.expenseDebts.map((e) => (
-                  <tr key={e.id} className="border-t border-(--line)">
-                    <td className="py-2">{formatDateTr(e.date)}</td>
-                    <td className="py-2">
-                      {upperTr(e.category)}
-                      {e.isOpening ? (
-                        <span className="ml-1 text-xs text-(--muted)">
-                          (açılış)
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="py-2">{e.description || "—"}</td>
-                    <td className="py-2">{formatEur(e.total)}</td>
-                    <td className="py-2">{formatEur(e.paid)}</td>
-                    <td className="py-2 font-medium">
-                      {formatEur(e.remaining)}
-                    </td>
-                    <td className="py-2 print:hidden">
-                      {e.isOpening ? (
-                        <div className="flex flex-wrap gap-1">
-                          <button
-                            type="button"
-                            className={`${btnGhost} px-2 py-1 text-xs`}
-                            disabled={busy}
-                            onClick={() => startEditExpense(e)}
-                          >
-                            Düzenle
-                          </button>
-                          <button
-                            type="button"
-                            className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
-                            disabled={busy}
-                            onClick={() =>
-                              removeOpening(
-                                e.id,
-                                "expense",
-                                e.category,
-                                e.paid
-                              )
-                            }
-                          >
-                            Sil
-                          </button>
-                        </div>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-                {!data.expenseDebts.length ? (
-                  <tr>
-                    <td colSpan={7} className="py-4 text-(--muted)">
-                      Açık sabit gider borcu yok.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </Panel>
-
-          <Panel className="overflow-x-auto print:border print:p-2">
-            <ScreenBand
-              title="Personel"
-              total={data.totals.staffOpen ?? 0}
-              tone={PRINT_TONES.staff}
-            />
-            <table className="w-full min-w-140 text-left text-sm">
-              <thead className="tone-blue">
-                <tr>
-                  <th className="pb-2 font-medium">Tarih</th>
-                  <th className="pb-2 font-medium">Personel</th>
-                  <th className="pb-2 font-medium">Detay</th>
-                  <th className="pb-2 font-medium">Borç</th>
-                  <th className="pb-2 font-medium">Ödenen</th>
-                  <th className="pb-2 font-medium">Kalan</th>
-                  <th className="pb-2 font-medium print:hidden w-28" />
-                </tr>
-              </thead>
-              <tbody>
-                {(data.staffDebts ?? []).map((e) => (
-                  <tr key={e.id} className="border-t border-(--line)">
-                    <td className="py-2">{formatDateTr(e.date)}</td>
-                    <td className="py-2">{e.partyName || "—"}</td>
-                    <td className="py-2">
-                      {e.description || "—"}
-                      {e.isOpening ? (
-                        <span className="ml-1 text-xs text-(--muted)">
-                          (açılış)
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="py-2">{formatEur(e.total)}</td>
-                    <td className="py-2">{formatEur(e.paid)}</td>
-                    <td className="py-2 font-medium">
-                      {formatEur(e.remaining)}
-                    </td>
-                    <td className="py-2 print:hidden">
-                      {e.isOpening ? (
-                        <div className="flex flex-wrap gap-1">
-                          <button
-                            type="button"
-                            className={`${btnGhost} px-2 py-1 text-xs`}
-                            disabled={busy}
-                            onClick={() => startEditExpense(e)}
-                          >
-                            Düzenle
-                          </button>
-                          <button
-                            type="button"
-                            className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
-                            disabled={busy}
-                            onClick={() =>
-                              removeOpening(
-                                e.id,
-                                "expense",
-                                e.partyName || e.category,
-                                e.paid
-                              )
-                            }
-                          >
-                            Sil
-                          </button>
-                        </div>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-                {!(data.staffDebts ?? []).length ? (
-                  <tr>
-                    <td colSpan={7} className="py-4 text-(--muted)">
-                      Açık personel borcu yok.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </Panel>
-
-          {(data.staffBalances ?? []).length ? (
-            <Panel className="overflow-x-auto print:border print:p-2">
-              <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
-                Personel bakiyeleri
-              </h3>
-              <table className="w-full text-left text-sm">
-                <thead className="tone-blue">
-                  <tr>
-                    <th className="pb-2 font-medium">Personel</th>
-                    <th className="pb-2 font-medium">Toplam borç</th>
-                    <th className="pb-2 font-medium">Ödenen</th>
-                    <th className="pb-2 font-medium">Kalan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(data.staffBalances ?? []).map((s) => (
-                    <tr
-                      key={s.partyName}
-                      className="border-t border-(--line)"
-                    >
-                      <td className="py-2">{s.partyName}</td>
-                      <td className="py-2">{formatEur(s.total)}</td>
-                      <td className="py-2">{formatEur(s.paid)}</td>
-                      <td className="py-2 font-medium">
-                        {formatEur(s.remaining)}
-                      </td>
+            {(data.staffBalances ?? []).length ? (
+              <Panel className="overflow-x-auto">
+                <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
+                  Personel bakiyeleri
+                </h3>
+                <table className="w-full text-left text-sm">
+                  <thead className="tone-blue">
+                    <tr>
+                      <th className="pb-2 font-medium">Personel</th>
+                      <th className="pb-2 font-medium">Toplam borç</th>
+                      <th className="pb-2 font-medium">Ödenen</th>
+                      <th className="pb-2 font-medium">Kalan</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </Panel>
-          ) : null}
+                  </thead>
+                  <tbody>
+                    {(data.staffBalances ?? []).map((s) => (
+                      <tr
+                        key={s.partyName}
+                        className="border-t border-(--line)"
+                      >
+                        <td className="py-2">{s.partyName}</td>
+                        <td className="py-2">{formatEur(s.total)}</td>
+                        <td className="py-2">{formatEur(s.paid)}</td>
+                        <td className="py-2 font-medium">
+                          {formatEur(s.remaining)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Panel>
+            ) : null}
 
-          <Panel className="overflow-x-auto print:border print:p-2">
-            <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
-              Personel maaşları
-            </h3>
-            <table className="w-full text-left text-sm">
-              <thead className="tone-blue">
-                <tr>
-                  <th className="pb-2 font-medium">Personel</th>
-                  <th className="pb-2 font-medium">Aylık maaş</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.salaries.map((s) => (
-                  <tr key={s.id} className="border-t border-(--line)">
-                    <td className="py-2">{s.partyName}</td>
-                    <td className="py-2 font-medium">
-                      {formatEur(s.amount)}
-                    </td>
-                  </tr>
-                ))}
-                {!data.salaries.length ? (
-                  <tr>
-                    <td colSpan={2} className="py-4 text-(--muted)">
-                      Personel kaydı yok.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </Panel>
+            {data.expenseDebts.length ? (
+              <Panel className="overflow-x-auto">
+                <ScreenBand
+                  title="Sabit gider"
+                  total={data.totals.expenseOpen}
+                  tone={PRINT_TONES.expense}
+                />
+                <table className="w-full text-left text-sm">
+                  <tbody>
+                    {Array.from(
+                      data.expenseDebts.reduce((map, row) => {
+                        const key = upperTr(row.category || "diğer");
+                        map.set(key, (map.get(key) ?? 0) + row.remaining);
+                        return map;
+                      }, new Map<string, number>())
+                    )
+                      .sort((a, b) => a[0].localeCompare(b[0], "tr"))
+                      .map(([category, subtotal]) => (
+                        <tr
+                          key={category}
+                          className="border-t border-(--line)"
+                          style={{ background: PRINT_TONES.expense.soft }}
+                        >
+                          <td className="px-2 py-2 font-medium">{category}</td>
+                          <td className="px-2 py-2 text-right font-medium">
+                            {formatEur(subtotal)}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </Panel>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -1141,6 +791,395 @@ export default function BorclarPage() {
           </div>
         </form>
       </Panel>
+
+      {data ? (
+        <div className="mt-4 space-y-4 print:hidden">
+          <Panel className="overflow-x-auto print:border print:p-2">
+            <ScreenBand
+              title="Tedarikçi"
+              total={data.totals.supplierOpen}
+              tone={PRINT_TONES.supplier}
+            />
+            <table className="w-full min-w-140 text-left text-sm">
+              <thead className="tone-green">
+                <tr>
+                  <th className="pb-2 font-medium">Tarih</th>
+                  <th className="pb-2 font-medium">Tedarikçi</th>
+                  <th className="pb-2 font-medium">Fatura</th>
+                  <th className="pb-2 font-medium">Toplam</th>
+                  <th className="pb-2 font-medium">Ödenen</th>
+                  <th className="pb-2 font-medium">Kalan</th>
+                  <th className="pb-2 font-medium print:hidden w-28" />
+                </tr>
+              </thead>
+              <tbody>
+                {data.supplierInvoices.map((p) => (
+                  <tr key={p.id} className="border-t border-(--line)">
+                    <td className="py-2">{formatDateTr(p.date)}</td>
+                    <td className="py-2">{p.partyName}</td>
+                    <td className="py-2">
+                      {p.detail}
+                      {p.isOpening ? (
+                        <span className="ml-1 text-xs text-(--muted)">
+                          (açılış)
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="py-2">{formatEur(p.total)}</td>
+                    <td className="py-2">{formatEur(p.paid)}</td>
+                    <td className="py-2 font-medium">
+                      {formatEur(p.remaining)}
+                    </td>
+                    <td className="py-2 print:hidden">
+                      {p.isOpening ? (
+                        <div className="flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            className={`${btnGhost} px-2 py-1 text-xs`}
+                            disabled={busy}
+                            onClick={() => startEditPurchase(p)}
+                          >
+                            Düzenle
+                          </button>
+                          <button
+                            type="button"
+                            className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                            disabled={busy}
+                            onClick={() =>
+                              removeOpening(
+                                p.id,
+                                "purchase",
+                                p.partyName,
+                                p.paid
+                              )
+                            }
+                          >
+                            Sil
+                          </button>
+                        </div>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+                {!data.supplierInvoices.length ? (
+                  <tr>
+                    <td colSpan={7} className="py-4 text-(--muted)">
+                      Açık tedarikçi faturası yok.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </Panel>
+
+          <Panel className="overflow-x-auto print:border print:p-2">
+            <ScreenBand
+              title="Şahıs"
+              total={data.totals.personOpen ?? 0}
+              tone={PRINT_TONES.person}
+            />
+            <table className="w-full min-w-140 text-left text-sm">
+              <thead className="tone-gold">
+                <tr>
+                  <th className="pb-2 font-medium">Tarih</th>
+                  <th className="pb-2 font-medium">Şahıs</th>
+                  <th className="pb-2 font-medium">Detay</th>
+                  <th className="pb-2 font-medium">Toplam</th>
+                  <th className="pb-2 font-medium">Ödenen</th>
+                  <th className="pb-2 font-medium">Kalan</th>
+                  <th className="pb-2 font-medium print:hidden w-28" />
+                </tr>
+              </thead>
+              <tbody>
+                {(data.personInvoices ?? []).map((p) => (
+                  <tr key={p.id} className="border-t border-(--line)">
+                    <td className="py-2">{formatDateTr(p.date)}</td>
+                    <td className="py-2">{p.partyName}</td>
+                    <td className="py-2">
+                      {p.detail}
+                      {p.isOpening ? (
+                        <span className="ml-1 text-xs text-(--muted)">
+                          (açılış)
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="py-2">{formatEur(p.total)}</td>
+                    <td className="py-2">{formatEur(p.paid)}</td>
+                    <td className="py-2 font-medium">
+                      {formatEur(p.remaining)}
+                    </td>
+                    <td className="py-2 print:hidden">
+                      {p.isOpening ? (
+                        <div className="flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            className={`${btnGhost} px-2 py-1 text-xs`}
+                            disabled={busy}
+                            onClick={() => startEditPurchase(p)}
+                          >
+                            Düzenle
+                          </button>
+                          <button
+                            type="button"
+                            className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                            disabled={busy}
+                            onClick={() =>
+                              removeOpening(
+                                p.id,
+                                "purchase",
+                                p.partyName,
+                                p.paid
+                              )
+                            }
+                          >
+                            Sil
+                          </button>
+                        </div>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+                {!(data.personInvoices ?? []).length ? (
+                  <tr>
+                    <td colSpan={7} className="py-4 text-(--muted)">
+                      Açık şahıs borcu yok.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </Panel>
+
+          <Panel className="overflow-x-auto">
+            <ScreenBand
+              title="Sabit gider"
+              total={data.totals.expenseOpen}
+              tone={PRINT_TONES.expense}
+            />
+            <table className="w-full min-w-140 text-left text-sm">
+              <thead className="tone-rose">
+                <tr>
+                  <th className="pb-2 font-medium">Tarih</th>
+                  <th className="pb-2 font-medium">Kategori</th>
+                  <th className="pb-2 font-medium">Açıklama</th>
+                  <th className="pb-2 font-medium">Borç</th>
+                  <th className="pb-2 font-medium">Ödenen</th>
+                  <th className="pb-2 font-medium">Kalan</th>
+                  <th className="pb-2 font-medium w-28" />
+                </tr>
+              </thead>
+              <tbody>
+                {data.expenseDebts.map((e) => (
+                  <tr key={e.id} className="border-t border-(--line)">
+                    <td className="py-2">{formatDateTr(e.date)}</td>
+                    <td className="py-2">
+                      {upperTr(e.category)}
+                      {e.isOpening ? (
+                        <span className="ml-1 text-xs text-(--muted)">
+                          (açılış)
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="py-2">{e.description || "—"}</td>
+                    <td className="py-2">{formatEur(e.total)}</td>
+                    <td className="py-2">{formatEur(e.paid)}</td>
+                    <td className="py-2 font-medium">
+                      {formatEur(e.remaining)}
+                    </td>
+                    <td className="py-2">
+                      {e.isOpening ? (
+                        <div className="flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            className={`${btnGhost} px-2 py-1 text-xs`}
+                            disabled={busy}
+                            onClick={() => startEditExpense(e)}
+                          >
+                            Düzenle
+                          </button>
+                          <button
+                            type="button"
+                            className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                            disabled={busy}
+                            onClick={() =>
+                              removeOpening(
+                                e.id,
+                                "expense",
+                                e.category,
+                                e.paid
+                              )
+                            }
+                          >
+                            Sil
+                          </button>
+                        </div>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+                {!data.expenseDebts.length ? (
+                  <tr>
+                    <td colSpan={7} className="py-4 text-(--muted)">
+                      Açık sabit gider borcu yok.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </Panel>
+
+          <Panel className="overflow-x-auto">
+            <ScreenBand
+              title="Personel"
+              total={data.totals.staffOpen ?? 0}
+              tone={PRINT_TONES.staff}
+            />
+            <table className="w-full min-w-140 text-left text-sm">
+              <thead className="tone-blue">
+                <tr>
+                  <th className="pb-2 font-medium">Tarih</th>
+                  <th className="pb-2 font-medium">Personel</th>
+                  <th className="pb-2 font-medium">Detay</th>
+                  <th className="pb-2 font-medium">Borç</th>
+                  <th className="pb-2 font-medium">Ödenen</th>
+                  <th className="pb-2 font-medium">Kalan</th>
+                  <th className="pb-2 font-medium w-28" />
+                </tr>
+              </thead>
+              <tbody>
+                {(data.staffDebts ?? []).map((e) => (
+                  <tr key={e.id} className="border-t border-(--line)">
+                    <td className="py-2">{formatDateTr(e.date)}</td>
+                    <td className="py-2">{e.partyName || "—"}</td>
+                    <td className="py-2">
+                      {e.description || "—"}
+                      {e.isOpening ? (
+                        <span className="ml-1 text-xs text-(--muted)">
+                          (açılış)
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="py-2">{formatEur(e.total)}</td>
+                    <td className="py-2">{formatEur(e.paid)}</td>
+                    <td className="py-2 font-medium">
+                      {formatEur(e.remaining)}
+                    </td>
+                    <td className="py-2">
+                      {e.isOpening ? (
+                        <div className="flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            className={`${btnGhost} px-2 py-1 text-xs`}
+                            disabled={busy}
+                            onClick={() => startEditExpense(e)}
+                          >
+                            Düzenle
+                          </button>
+                          <button
+                            type="button"
+                            className={`${btnGhost} px-2 py-1 text-xs text-red-700`}
+                            disabled={busy}
+                            onClick={() =>
+                              removeOpening(
+                                e.id,
+                                "expense",
+                                e.partyName || e.category,
+                                e.paid
+                              )
+                            }
+                          >
+                            Sil
+                          </button>
+                        </div>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+                {!(data.staffDebts ?? []).length ? (
+                  <tr>
+                    <td colSpan={7} className="py-4 text-(--muted)">
+                      Açık personel borcu yok.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </Panel>
+
+          <Panel className="overflow-x-auto">
+            <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
+              Personel maaşları
+            </h3>
+            <table className="w-full text-left text-sm">
+              <thead className="tone-blue">
+                <tr>
+                  <th className="pb-2 font-medium">Personel</th>
+                  <th className="pb-2 font-medium">Aylık maaş</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.salaries.map((s) => (
+                  <tr key={s.id} className="border-t border-(--line)">
+                    <td className="py-2">{s.partyName}</td>
+                    <td className="py-2 font-medium">
+                      {formatEur(s.amount)}
+                    </td>
+                  </tr>
+                ))}
+                {!data.salaries.length ? (
+                  <tr>
+                    <td colSpan={2} className="py-4 text-(--muted)">
+                      Personel kaydı yok.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </Panel>
+
+          <Panel className="overflow-x-auto">
+            <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
+              Tüm kalemler
+            </h3>
+            <table className="w-full min-w-140 text-left text-sm">
+              <thead className="tone-blue">
+                <tr>
+                  <th className="pb-2 font-medium">Tarih</th>
+                  <th className="pb-2 font-medium">Tür</th>
+                  <th className="pb-2 font-medium">Ad / kategori</th>
+                  <th className="pb-2 font-medium">Detay</th>
+                  <th className="pb-2 font-medium">Tutar</th>
+                  <th className="pb-2 font-medium">Not</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.allItems.map((row) => (
+                  <tr
+                    key={`${row.source}-${row.id}`}
+                    className="border-t border-(--line)"
+                  >
+                    <td className="py-2">{formatDateTr(row.date)}</td>
+                    <td className="py-2">{row.kindLabel}</td>
+                    <td className="py-2 font-medium">{row.name}</td>
+                    <td className="py-2 text-(--muted)">{row.detail}</td>
+                    <td className="py-2 font-medium">
+                      {formatEur(row.amount)}
+                    </td>
+                    <td className="py-2 text-xs text-(--muted)">{row.note}</td>
+                  </tr>
+                ))}
+                {!data.allItems.length ? (
+                  <tr>
+                    <td colSpan={6} className="py-4 text-(--muted)">
+                      Açık borç yok.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </Panel>
+        </div>
+      ) : null}
 
     </div>
   );
@@ -1373,12 +1412,12 @@ function SummaryCard({
 }) {
   return (
     <div
-      className={`rounded-lg border px-3 py-3 ${className ?? ""} ${tone || emphasize ? "" : "border-(--line) bg-(--panel)"}`}
+      className={`rounded-lg border px-3 py-3 ${className ?? ""} ${tone || emphasize ? "border-black" : "border-(--line) bg-(--panel)"}`}
       style={
         tone
-          ? { background: tone.soft, color: tone.ink, borderColor: tone.soft }
+          ? { background: tone.soft, color: tone.ink }
           : emphasize
-            ? { background: "#1f6b4a", color: "white", borderColor: "#1f6b4a" }
+            ? { background: "#1f6b4a", color: "white" }
             : undefined
       }
     >

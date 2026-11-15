@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import { Party } from "@/lib/models/Party";
 import { Sale } from "@/lib/models/Sale";
+import { Purchase } from "@/lib/models/Purchase";
 import { Payment } from "@/lib/models/Payment";
 import { roundMoney, grossFromNet } from "@/lib/vat";
 
@@ -14,6 +15,8 @@ export const PARTY_TYPE_LABEL: Record<string, string> = {
 };
 
 export type PartyStatement = {
+  /** customer = satış/tahsilat; supplier = alım/ödeme */
+  mode: "customer" | "supplier";
   party: {
     id: string;
     name: string;
@@ -25,11 +28,11 @@ export type PartyStatement = {
   from: string;
   to: string;
   openingBalance: number;
-  /** Dönem satışları (açılış alacağı dahil) — bakiye için */
+  /** Dönem satış / alım (açılış dahil) — bakiye için */
   periodSalesTotal: number;
-  /** Dönem ciro (açılış alacağı hariç) — kar-zarar ile aynı tanım */
+  /** Dönem ciro / alım (açılış hariç) */
   periodCiroTotal: number;
-  /** Dönemde girilen açılış alacağı */
+  /** Dönemde girilen açılış alacağı / borcu */
   periodOpeningSalesTotal: number;
   periodPaidTotal: number;
   closingBalance: number;
@@ -269,6 +272,7 @@ export async function buildPartyStatement(
   );
 
   return {
+    mode: "customer",
     party: {
       id: String(party._id),
       name: party.name,
@@ -291,8 +295,233 @@ export async function buildPartyStatement(
   };
 }
 
+/** Tedarikçi: alımlar − ödemeler */
+export async function buildSupplierStatement(
+  party: {
+    _id: unknown;
+    name: string;
+    type: string;
+    customerCode?: string;
+    code?: string;
+  },
+  from: string,
+  to: string
+): Promise<PartyStatement> {
+  const partyOid = new Types.ObjectId(String(party._id));
+  const start = dayStart(from);
+  const end = dayEnd(to);
+
+  const [purchasesBefore, paymentsBefore, purchasesInPeriod, paymentsInPeriod] =
+    await Promise.all([
+      Purchase.find({ partyId: partyOid, date: { $lt: start } })
+        .select("totalGross")
+        .lean(),
+      Payment.find({
+        partyId: partyOid,
+        direction: "pay",
+        date: { $lt: start },
+      })
+        .select("amount")
+        .lean(),
+      Purchase.find({ partyId: partyOid, date: { $gte: start, $lte: end } })
+        .sort({ date: 1, createdAt: 1 })
+        .populate("lines.materialId", "name unit")
+        .lean(),
+      Payment.find({
+        partyId: partyOid,
+        direction: "pay",
+        date: { $gte: start, $lte: end },
+      })
+        .sort({ date: 1, createdAt: 1 })
+        .lean(),
+    ]);
+
+  const openingPurchases = roundMoney(
+    purchasesBefore.reduce((s, x) => s + (x.totalGross ?? 0), 0)
+  );
+  const openingPaid = roundMoney(
+    paymentsBefore.reduce((s, x) => s + (x.amount ?? 0), 0)
+  );
+  const openingBalance = roundMoney(openingPurchases - openingPaid);
+
+  const sales = purchasesInPeriod.map((p) => {
+    const isOpening = Boolean(p.isOpening);
+    const lines = isOpening
+      ? []
+      : (p.lines ?? []).map(
+          (l: {
+            materialId?: unknown;
+            qty?: number;
+            unitPriceNet?: number;
+            vatRate?: number;
+          }) => {
+            const mat =
+              l.materialId &&
+              typeof l.materialId === "object" &&
+              "name" in l.materialId
+                ? (l.materialId as { name?: string; unit?: string })
+                : null;
+            const qty = l.qty ?? 0;
+            const unitPrice = l.unitPriceNet ?? 0;
+            const vatRate =
+              l.vatRate === 0 || l.vatRate === 0.24 ? l.vatRate : 0.13;
+            const lineNet = roundMoney(qty * unitPrice);
+            return {
+              productName: mat?.name ?? "?",
+              unit: mat?.unit ?? "",
+              qty,
+              unitPrice,
+              vatRate,
+              lineNet,
+              lineTotal: grossFromNet(lineNet, vatRate),
+            };
+          }
+        );
+    const totalRevenue = roundMoney(p.totalGross ?? 0);
+    return {
+      id: String(p._id),
+      date: p.date,
+      isOpening,
+      totalRevenue,
+      totalNet: roundMoney(
+        isOpening
+          ? totalRevenue
+          : lines.reduce(
+              (sum: number, l: { lineNet: number }) => sum + l.lineNet,
+              0
+            )
+      ),
+      paidAmount: roundMoney(p.paidAmount ?? 0),
+      lines: isOpening
+        ? [
+            {
+              productName: "Açılış borcu",
+              unit: "",
+              qty: 1,
+              unitPrice: totalRevenue,
+              vatRate: 0,
+              lineNet: totalRevenue,
+              lineTotal: totalRevenue,
+            },
+          ]
+        : lines,
+      linesLabel: isOpening
+        ? "Açılış borcu"
+        : lines
+            .map(
+              (l: { productName: string; qty: number }) =>
+                `${l.productName} × ${l.qty}`
+            )
+            .join(" · ") ||
+          (p.invoiceNo ? `Fatura ${p.invoiceNo}` : "Alım"),
+    };
+  });
+
+  const payments = paymentsInPeriod.map((pay) => ({
+    id: String(pay._id),
+    date: pay.date,
+    amount: roundMoney(pay.amount ?? 0),
+    method: pay.method === "bank" ? "bank" : "cash",
+    methodLabel: pay.method === "bank" ? "Banka" : "Nakit",
+    note: (pay.note || "").trim() || "Ödeme",
+    saleId: pay.purchaseId ? String(pay.purchaseId) : "",
+  }));
+
+  const periodSalesTotal = roundMoney(
+    sales.reduce((s, x) => s + x.totalRevenue, 0)
+  );
+  const periodOpeningSalesTotal = roundMoney(
+    sales
+      .filter((x) => x.isOpening)
+      .reduce((s, x) => s + x.totalRevenue, 0)
+  );
+  const periodCiroTotal = roundMoney(
+    periodSalesTotal - periodOpeningSalesTotal
+  );
+  const periodPaidTotal = roundMoney(
+    payments.reduce((s, x) => s + x.amount, 0)
+  );
+  const closingBalance = roundMoney(
+    openingBalance + periodSalesTotal - periodPaidTotal
+  );
+
+  type DayBucket = {
+    dateKey: string;
+    salesTotal: number;
+    paidTotal: number;
+    sales: typeof sales;
+    payments: typeof payments;
+  };
+  const byDay = new Map<string, DayBucket>();
+
+  for (const s of sales) {
+    const key = dayKey(s.date);
+    const cur = byDay.get(key) ?? {
+      dateKey: key,
+      salesTotal: 0,
+      paidTotal: 0,
+      sales: [],
+      payments: [],
+    };
+    cur.salesTotal = roundMoney(
+      cur.salesTotal + (s.isOpening ? 0 : s.totalRevenue)
+    );
+    cur.sales.push(s);
+    byDay.set(key, cur);
+  }
+  for (const p of payments) {
+    const key = dayKey(p.date);
+    const cur = byDay.get(key) ?? {
+      dateKey: key,
+      salesTotal: 0,
+      paidTotal: 0,
+      sales: [],
+      payments: [],
+    };
+    cur.paidTotal = roundMoney(cur.paidTotal + p.amount);
+    cur.payments.push(p);
+    byDay.set(key, cur);
+  }
+
+  const daily = Array.from(byDay.values()).sort((a, b) =>
+    a.dateKey.localeCompare(b.dateKey)
+  );
+
+  return {
+    mode: "supplier",
+    party: {
+      id: String(party._id),
+      name: party.name,
+      type: party.type,
+      typeLabel: PARTY_TYPE_LABEL[party.type] ?? party.type,
+      customerCode: party.customerCode ?? "",
+      code: party.code ?? "",
+    },
+    from,
+    to,
+    openingBalance,
+    periodSalesTotal,
+    periodCiroTotal,
+    periodOpeningSalesTotal,
+    periodPaidTotal,
+    closingBalance,
+    sales,
+    payments,
+    daily,
+  };
+}
+
+export type StatementScope =
+  | "all"
+  | "store"
+  | "wholesale"
+  | "wholesale_teo"
+  | "person"
+  | "supplier"
+  | "one";
+
 export async function buildStatementsForScope(
-  scope: "all" | "store" | "wholesale" | "wholesale_teo" | "person" | "one",
+  scope: StatementScope,
   from: string,
   to: string,
   partyId?: string
@@ -307,7 +536,7 @@ export async function buildStatementsForScope(
   let parties;
   if (scope === "one") {
     if (!partyId || !Types.ObjectId.isValid(partyId)) {
-      throw new Error("Müşteri seç");
+      throw new Error("Cari seç");
     }
     const p = await Party.findById(partyId).lean();
     if (!p || p.active === false) throw new Error("Cari bulunamadı");
@@ -323,7 +552,11 @@ export async function buildStatementsForScope(
 
   const statements: PartyStatement[] = [];
   for (const p of parties) {
-    statements.push(await buildPartyStatement(p, from, to));
+    if (p.type === "supplier" || scope === "supplier") {
+      statements.push(await buildSupplierStatement(p, from, to));
+    } else {
+      statements.push(await buildPartyStatement(p, from, to));
+    }
   }
 
   const scopeLabel =
@@ -337,7 +570,9 @@ export async function buildStatementsForScope(
             ? "Toptan TEO"
             : scope === "person"
               ? "Şahıs"
-              : statements[0]?.party.name ?? "Müşteri";
+              : scope === "supplier"
+                ? "Tedarikçiler"
+                : statements[0]?.party.name ?? "Cari";
 
   return { scope, scopeLabel, from, to, statements };
 }

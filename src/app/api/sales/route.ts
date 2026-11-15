@@ -13,6 +13,7 @@ import {
   settleCustomerExcess,
   takeCustomerCredit,
 } from "@/lib/customer-credit";
+import { openSaleRemainingMatch } from "@/lib/open-sales";
 
 const lineSchema = z.object({
   productId: z.string().min(1),
@@ -54,12 +55,34 @@ export async function GET(req: Request) {
       }
     : {};
 
-  const items = await Sale.find(filter)
-    .sort({ date: -1 })
-    .limit(300)
-    .populate("partyId", "name type code")
-    .populate("lines.productId", "name unit")
-    .lean();
+  const populate = [
+    { path: "partyId", select: "name type code" },
+    { path: "lines.productId", select: "name unit" },
+  ];
+
+  // Son 300 + tüm açık borçlar (eski açık satışlar tahsilatta kaybolmasın)
+  const [recent, openOnes] = await Promise.all([
+    Sale.find(filter)
+      .sort({ date: -1 })
+      .limit(300)
+      .populate(populate)
+      .lean(),
+    date
+      ? Promise.resolve([])
+      : Sale.find(openSaleRemainingMatch())
+          .sort({ date: -1 })
+          .populate(populate)
+          .lean(),
+  ]);
+
+  const byId = new Map<string, (typeof recent)[number]>();
+  for (const s of openOnes) byId.set(String(s._id), s);
+  for (const s of recent) byId.set(String(s._id), s);
+  const items = Array.from(byId.values()).sort((a, b) => {
+    const da = new Date(a.date).getTime();
+    const db = new Date(b.date).getTime();
+    return db - da;
+  });
 
   const ids = items.map((s) => s._id);
   const payments = await Payment.find({

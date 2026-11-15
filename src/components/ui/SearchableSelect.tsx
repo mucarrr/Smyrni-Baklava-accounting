@@ -69,11 +69,17 @@ export function SearchableSelect({
     onChange(opt.value);
     setQuery("");
     setOpen(false);
-    inputRef.current?.blur();
   }
 
   function onFocus() {
     setOpen(true);
+    setQuery("");
+  }
+
+  function onBlur(e: React.FocusEvent) {
+    // Liste içindeki option’a geçişte kapanmasın
+    if (rootRef.current?.contains(e.relatedTarget as Node)) return;
+    setOpen(false);
     setQuery("");
   }
 
@@ -124,6 +130,7 @@ export function SearchableSelect({
           if (value) onChange("");
         }}
         onFocus={onFocus}
+        onBlur={onBlur}
         onKeyDown={onKeyDown}
       />
       {/* native required için gizli alan */}
@@ -147,13 +154,18 @@ export function SearchableSelect({
                   type="button"
                   role="option"
                   aria-selected={opt.value === value}
+                  tabIndex={-1}
                   className={cn(
                     "block w-full px-3 py-2 text-left hover:bg-(--bg)",
                     i === highlight && "bg-(--bg)",
                     opt.value === value && "font-medium"
                   )}
                   onMouseEnter={() => setHighlight(i)}
-                  onClick={() => pick(opt)}
+                  onMouseDown={(e) => {
+                    // Input blur olmasın; click kaçmasın — seç + kapat
+                    e.preventDefault();
+                    pick(opt);
+                  }}
                 >
                   {opt.label}
                 </button>

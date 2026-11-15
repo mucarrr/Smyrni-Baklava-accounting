@@ -147,6 +147,81 @@ export async function updateOpeningMovement(
   return mov;
 }
 
+/** Manuel kullanım satırı düzenle — stok miktarını delta ile düzeltir */
+export async function updateConsumeMovement(
+  id: string,
+  patch: { date: Date; qty: number }
+) {
+  const mov = await StockMovement.findById(id);
+  if (!mov || mov.type !== "consume") {
+    throw new Error("Kullanım satırı bulunamadı");
+  }
+
+  const newAbs = Math.abs(patch.qty);
+  if (!(newAbs > 0)) throw new Error("Miktar 0’dan büyük olmalı");
+  const oldAbs = Math.abs(mov.qty);
+
+  if (mov.sourceMovementId) {
+    const source = await StockMovement.findById(mov.sourceMovementId);
+    if (!source || (source.type !== "opening" && source.type !== "purchase")) {
+      throw new Error("Kaynak stok satırı bulunamadı");
+    }
+    const siblings = await StockMovement.find({
+      type: "consume",
+      sourceMovementId: source._id,
+      _id: { $ne: mov._id },
+    }).lean();
+    const othersUsed = siblings.reduce((s, m) => s + Math.abs(m.qty), 0);
+    const remaining = roundMoney(source.qty - othersUsed);
+    if (newAbs > remaining + 0.0001) {
+      throw new Error(
+        `Kalan miktardan fazla olamaz (kalan: ${remaining})`
+      );
+    }
+  }
+
+  const material = await Material.findById(mov.materialId);
+  if (!material) throw new Error("Hammadde bulunamadı");
+
+  // Eski çıkış geri, yeni çıkış uygula → qtyOnHand += oldAbs - newAbs
+  const delta = roundMoney(oldAbs - newAbs);
+  if (material.qtyOnHand + delta < -0.0001) {
+    throw new Error(
+      `Yetersiz stok: ${material.name} (kalan ${material.qtyOnHand})`
+    );
+  }
+  material.qtyOnHand = roundMoney(material.qtyOnHand + delta);
+  await material.save();
+
+  mov.date = patch.date;
+  mov.qty = -newAbs;
+  const ym = `${patch.date.getUTCFullYear()}-${String(patch.date.getUTCMonth() + 1).padStart(2, "0")}`;
+  if ((mov.note || "").includes("Manuel kullanım")) {
+    mov.note = `Manuel kullanım (${ym})`;
+  }
+  await mov.save();
+  return mov;
+}
+
+/** Kullanım satırını sil — stoku geri yazar */
+export async function deleteConsumeMovement(id: string) {
+  const mov = await StockMovement.findById(id);
+  if (!mov || mov.type !== "consume") {
+    throw new Error("Kullanım satırı bulunamadı");
+  }
+
+  const material = await Material.findById(mov.materialId);
+  if (!material) throw new Error("Hammadde bulunamadı");
+
+  const restore = Math.abs(mov.qty);
+  material.qtyOnHand = roundMoney(material.qtyOnHand + restore);
+  await material.save();
+
+  const snapshot = mov.toObject();
+  await mov.deleteOne();
+  return snapshot;
+}
+
 export async function unitCostForProduct(productId: string | Types.ObjectId) {
   const recipe = await Recipe.findOne({ productId }).lean();
   if (!recipe?.lines?.length) return 0;

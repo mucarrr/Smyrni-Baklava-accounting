@@ -8,6 +8,11 @@ import { applyStockMovement, purchaseTotals } from "@/lib/stock";
 import { Payment } from "@/lib/models/Payment";
 import { Party } from "@/lib/models/Party";
 import { roundMoney } from "@/lib/vat";
+import {
+  restoreSupplierCredit,
+  settleSupplierExcess,
+  takeSupplierCredit,
+} from "@/lib/supplier-credit";
 
 const lineSchema = z.object({
   materialId: z.string().min(1),
@@ -115,15 +120,34 @@ export async function POST(req: Request) {
         : undefined,
     }));
 
-    const purchase = await Purchase.create({
-      partyId: data.partyId,
-      date,
-      invoiceNo: data.invoiceNo ?? "",
-      note: data.note ?? "",
-      lines,
-      ...totals,
-      paidAmount: data.paidAmount ?? 0,
-    });
+    const cash = roundMoney(data.paidAmount ?? 0);
+    const creditApplied = await takeSupplierCredit(
+      data.partyId,
+      totals.totalGross
+    );
+    const room = roundMoney(Math.max(0, totals.totalGross - creditApplied));
+    const appliedCash = roundMoney(Math.min(cash, room));
+    const excess = roundMoney(cash - appliedCash);
+    const noteBits = [(data.note ?? "").trim()];
+    if (creditApplied > 0.0001) {
+      noteBits.push(`avans ${creditApplied.toFixed(2)} EUR düşüldü`);
+    }
+
+    let purchase;
+    try {
+      purchase = await Purchase.create({
+        partyId: data.partyId,
+        date,
+        invoiceNo: data.invoiceNo ?? "",
+        note: noteBits.filter(Boolean).join(" · "),
+        lines,
+        ...totals,
+        paidAmount: roundMoney(creditApplied + appliedCash),
+      });
+    } catch (err) {
+      await restoreSupplierCredit(data.partyId, creditApplied);
+      throw err;
+    }
 
     for (const line of lines) {
       const mat = await Material.findById(line.materialId).lean();
@@ -148,26 +172,39 @@ export async function POST(req: Request) {
       });
     }
 
-    const paid = roundMoney(data.paidAmount ?? 0);
-    if (paid > 0) {
-      if (paid > totals.totalGross + 0.0001) {
-        throw new Error("Ödenen tutar faturadan büyük olamaz");
-      }
+    if (cash > 0) {
       await Payment.create({
         partyId: data.partyId,
         direction: "pay",
-        amount: paid,
+        amount: cash,
         method: data.paymentMethod ?? "cash",
         date,
         purchaseId: purchase._id,
-        note: "Alım ödemesi",
+        note:
+          excess > 0.0001
+            ? `Alım ödemesi · fazla ${excess.toFixed(2)} EUR`
+            : "Alım ödemesi",
       });
     }
+
+    const settled =
+      excess > 0.0001
+        ? await settleSupplierExcess(data.partyId, excess, String(purchase._id))
+        : { appliedToDebts: 0, creditAdded: 0, purchaseCredit: 0 };
 
     const populated = await Purchase.findById(purchase._id)
       .populate("partyId", "name")
       .lean();
-    return NextResponse.json(populated, { status: 201 });
+    return NextResponse.json(
+      {
+        ...populated,
+        creditApplied,
+        appliedToOtherDebts: settled.appliedToDebts,
+        creditAdded: settled.creditAdded,
+        purchaseCredit: settled.purchaseCredit,
+      },
+      { status: 201 }
+    );
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Hata" },
