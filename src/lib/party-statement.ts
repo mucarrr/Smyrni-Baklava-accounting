@@ -103,17 +103,10 @@ export async function buildPartyStatement(
   const start = dayStart(from);
   const end = dayEnd(to);
 
-  const [salesBefore, paymentsBefore, salesInPeriod, paymentsInPeriod] =
+  const [salesBefore, salesInPeriod, paymentsInPeriod, partyCredit] =
     await Promise.all([
       Sale.find({ partyId: partyOid, date: { $lt: start } })
-        .select("totalRevenue")
-        .lean(),
-      Payment.find({
-        partyId: partyOid,
-        direction: "receive",
-        date: { $lt: start },
-      })
-        .select("amount")
+        .select("totalRevenue paidAmount")
         .lean(),
       Sale.find({ partyId: partyOid, date: { $gte: start, $lte: end } })
         .sort({ date: 1, createdAt: 1 })
@@ -126,15 +119,19 @@ export async function buildPartyStatement(
       })
         .sort({ date: 1, createdAt: 1 })
         .lean(),
+      Party.findById(partyOid).select("saleCredit").lean(),
     ]);
 
-  const openingSales = roundMoney(
-    salesBefore.reduce((s, x) => s + (x.totalRevenue ?? 0), 0)
+  /** Tahsilat ekranı ile aynı: fatura kalanı (rev − paidAmount), kasa hareketi değil */
+  const openingBalance = roundMoney(
+    salesBefore.reduce(
+      (s, x) => s + (x.totalRevenue ?? 0) - (x.paidAmount ?? 0),
+      0
+    )
   );
-  const openingPaid = roundMoney(
-    paymentsBefore.reduce((s, x) => s + (x.amount ?? 0), 0)
+  const saleCredit = roundMoney(
+    (partyCredit as { saleCredit?: number } | null)?.saleCredit ?? 0
   );
-  const openingBalance = roundMoney(openingSales - openingPaid);
 
   const sales = salesInPeriod.map((s) => {
     const isOpening = Boolean((s as { isOpening?: boolean }).isOpening);
@@ -225,8 +222,11 @@ export async function buildPartyStatement(
   const periodPaidTotal = roundMoney(
     payments.reduce((s, x) => s + x.amount, 0)
   );
+  const periodInvoiceRemaining = roundMoney(
+    sales.reduce((s, x) => s + x.totalRevenue - x.paidAmount, 0)
+  );
   const closingBalance = roundMoney(
-    openingBalance + periodSalesTotal - periodPaidTotal
+    openingBalance + periodInvoiceRemaining - saleCredit
   );
 
   type DayBucket = {

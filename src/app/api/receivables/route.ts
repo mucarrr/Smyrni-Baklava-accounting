@@ -180,43 +180,42 @@ function formatPlain(n: number) {
   return `${n.toFixed(2)} EUR`;
 }
 
-/** Hesap özeti ile aynı: tüm faturalar − kasaya giren tahsilat. Eksi = fazla tahsilat. */
+/** Tahsilat / hesap özeti ile aynı: fatura kalanı − avans. */
 async function customerNets() {
   const receivableTypes = ["store", "wholesale", "wholesale_teo", "person"];
-  const [saleTotals, payTotals, parties] = await Promise.all([
-    Sale.aggregate<{ _id: unknown; total: number }>([
-      { $group: { _id: "$partyId", total: { $sum: "$totalRevenue" } } },
-    ]),
-    Payment.aggregate<{ _id: unknown; paid: number }>([
+  const [saleTotals, parties] = await Promise.all([
+    Sale.aggregate<{ _id: unknown; total: number; paid: number }>([
       {
-        $match: {
-          direction: "receive",
-          partyId: { $exists: true, $ne: null },
+        $group: {
+          _id: "$partyId",
+          total: { $sum: "$totalRevenue" },
+          paid: { $sum: { $ifNull: ["$paidAmount", 0] } },
         },
       },
-      { $group: { _id: "$partyId", paid: { $sum: "$amount" } } },
     ]),
     Party.find({
       active: { $ne: false },
       type: { $in: receivableTypes },
     })
-      .select("name type")
+      .select("name type saleCredit")
       .lean(),
   ]);
 
   const salesByParty = new Map(
-    saleTotals.map((row) => [String(row._id), row.total ?? 0])
-  );
-  const paidByParty = new Map(
-    payTotals.map((row) => [String(row._id), row.paid ?? 0])
+    saleTotals.map((row) => [
+      String(row._id),
+      { total: row.total ?? 0, paid: row.paid ?? 0 },
+    ])
   );
 
   return parties
     .map((party) => {
       const id = String(party._id);
-      const total = roundMoney(salesByParty.get(id) ?? 0);
-      const paid = roundMoney(paidByParty.get(id) ?? 0);
-      const remaining = roundMoney(total - paid);
+      const row = salesByParty.get(id) ?? { total: 0, paid: 0 };
+      const total = roundMoney(row.total);
+      const paid = roundMoney(row.paid);
+      const credit = roundMoney(party.saleCredit ?? 0);
+      const remaining = roundMoney(total - paid - credit);
       const partyType = party.type ?? "";
       return {
         partyName: party.name?.trim() || "—",
