@@ -23,6 +23,8 @@ const updateSchema = z.object({
   date: z.string().min(1).optional(),
   method: z.enum(EXPENSE_METHODS).optional(),
   partyId: z.string().nullable().optional(),
+  /** Brüt ödenen; kasa Payment kayıtları buna çekilir */
+  paidAmount: z.number().min(0).optional(),
 });
 
 function toUtcNoon(dateStr: string) {
@@ -54,6 +56,7 @@ export async function PATCH(
   const prevGross = roundMoney(
     grossFromNet(existing.amountNet ?? 0, existing.vatRate ?? 0)
   );
+  const prevPaid = roundMoney(existing.paidAmount ?? 0);
   if (data.kind !== undefined) existing.kind = data.kind;
   if (data.category !== undefined) existing.category = data.category;
   if (data.description !== undefined) existing.description = data.description;
@@ -65,16 +68,56 @@ export async function PATCH(
     existing.set("partyId", data.partyId || null);
   }
 
-  await existing.save();
   const nextGross = roundMoney(
     grossFromNet(existing.amountNet ?? 0, existing.vatRate ?? 0)
   );
+  const nextPaid =
+    data.paidAmount !== undefined
+      ? roundMoney(data.paidAmount)
+      : roundMoney(existing.paidAmount ?? 0);
+
+  if (nextPaid > nextGross + 0.0001) {
+    return NextResponse.json(
+      {
+        error: `Ödenen (${nextPaid.toFixed(2)} EUR) borçtan (${nextGross.toFixed(2)} EUR) büyük olamaz`,
+      },
+      { status: 400 }
+    );
+  }
+
+  if (data.paidAmount !== undefined) {
+    const existingPays = await Payment.find({
+      expenseId: id,
+      direction: "pay",
+    }).sort({ date: 1, createdAt: 1 });
+    const payDate = existingPays[0]?.date ?? existing.date;
+    await Payment.deleteMany({ expenseId: id, direction: "pay" });
+    if (nextPaid > 0.0001) {
+      await Payment.create({
+        partyId: existing.partyId || undefined,
+        direction: "pay",
+        amount: nextPaid,
+        method: existing.method === "bank" ? "bank" : "cash",
+        date: payDate,
+        expenseId: existing._id,
+        note: `Gider ödemesi · ${existing.category}`,
+      });
+    }
+    existing.paidAmount = nextPaid;
+  }
+
+  await existing.save();
   await logUpdate({
     entityKind: "expense",
     title: existing.category || "Gider",
     detail:
-      Math.abs(prevGross - nextGross) > 0.009
-        ? `${formatEur(prevGross)} → ${formatEur(nextGross)}`
+      Math.abs(prevGross - nextGross) > 0.009 ||
+      Math.abs(prevPaid - nextPaid) > 0.009
+        ? `${formatEur(prevGross)} → ${formatEur(nextGross)}${
+            Math.abs(prevPaid - nextPaid) > 0.009
+              ? ` · ödenen ${formatEur(prevPaid)} → ${formatEur(nextPaid)}`
+              : ""
+          }`
         : existing.description || "gider",
     amount: nextGross,
     href: "/giderler",

@@ -113,6 +113,7 @@ export default function GiderlerPage() {
     customCategory: "",
     description: "",
     amountNet: "",
+    paidAmount: "",
     vatRate: 0.24,
     date: "",
     method: "bank",
@@ -346,6 +347,7 @@ export default function GiderlerPage() {
       customCategory: known ? "" : row.category,
       description: row.description ?? "",
       amountNet: String(row.amountNet),
+      paidAmount: String(roundMoney(row.paidAmount ?? 0)),
       vatRate: row.vatRate,
       date: toDateInputValue(row.date),
       method: row.method,
@@ -354,6 +356,7 @@ export default function GiderlerPage() {
 
   async function saveEdit(id: string) {
     const net = Number(editDraft.amountNet);
+    const paid = Math.max(0, Number(editDraft.paidAmount) || 0);
     const nextCategory =
       editDraft.categorySelect === NEW_CATEGORY
         ? editDraft.customCategory.trim()
@@ -368,6 +371,14 @@ export default function GiderlerPage() {
       setMsg("Kategori yazın veya seçin");
       return;
     }
+    const gross = grossFromNet(net, editDraft.vatRate);
+    if (paid > gross + 0.0001) {
+      setMsgError(true);
+      setMsg(
+        `Ödenen (${formatEur(paid)}) borçtan (${formatEur(gross)}) büyük olamaz`
+      );
+      return;
+    }
     setBusyId(id);
     const res = await fetch(`/api/expenses/${id}`, {
       method: "PATCH",
@@ -379,12 +390,14 @@ export default function GiderlerPage() {
         vatRate: editDraft.vatRate,
         date: dateInputToIso(editDraft.date),
         method: editDraft.method,
+        paidAmount: paid,
       }),
     });
+    const json = await readJsonBody(res);
     setBusyId(null);
     if (!res.ok) {
       setMsgError(true);
-      setMsg("Güncellenemedi");
+      setMsg(jsonErrorMessage(json, "Güncellenemedi"));
       return;
     }
     setEditingId(null);
@@ -960,7 +973,9 @@ export default function GiderlerPage() {
                 : row.amountNet;
               const rate = isEditing ? editDraft.vatRate : row.vatRate;
               const total = grossFromNet(net, rate);
-              const paid = roundMoney(row.paidAmount ?? 0);
+              const paid = isEditing
+                ? roundMoney(Number(editDraft.paidAmount) || 0)
+                : roundMoney(row.paidAmount ?? 0);
               const remaining = roundMoney(total - paid);
 
               return (
@@ -1067,7 +1082,26 @@ export default function GiderlerPage() {
                       formatEur(total)
                     )}
                   </td>
-                  <td className="py-2 align-middle">{formatEur(paid)}</td>
+                  <td className="py-2 align-middle">
+                    {isEditing ? (
+                      <input
+                        className={`${inputClass} min-w-24`}
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={editDraft.paidAmount}
+                        title="Ödenen (brüt)"
+                        onChange={(e) =>
+                          setEditDraft((d) => ({
+                            ...d,
+                            paidAmount: e.target.value,
+                          }))
+                        }
+                      />
+                    ) : (
+                      formatEur(paid)
+                    )}
+                  </td>
                   <td className="py-2 align-middle font-medium">
                     {formatEur(remaining)}
                   </td>
