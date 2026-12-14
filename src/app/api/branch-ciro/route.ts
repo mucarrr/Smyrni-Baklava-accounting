@@ -3,12 +3,7 @@ import { z } from "zod";
 import { connectDb } from "@/lib/mongodb";
 import { requireSession, requireWriteSession } from "@/lib/api";
 import { Party } from "@/lib/models/Party";
-import { Payment } from "@/lib/models/Payment";
 import { BranchCiro } from "@/lib/models/BranchCiro";
-import {
-  applyReceiveToOpenSales,
-  reverseReceiveAllocations,
-} from "@/lib/customer-credit";
 import { roundMoney } from "@/lib/vat";
 import "@/lib/models/register";
 
@@ -87,76 +82,19 @@ export async function POST(req: Request) {
       );
     }
 
-    const date = toUtcNoon(data.date);
-    const noteBase =
-      (data.note || "").trim() || `Şube cirosu · ${party.name}`;
-    const total = roundMoney(cash + bank);
+    // Sadece şube K/Z kaydı — merkez kasaya yazılmaz; para gelince manuel tahsilat
+    const row = await BranchCiro.create({
+      partyId: party._id,
+      date: toUtcNoon(data.date),
+      cashAmount: cash,
+      bankAmount: bank,
+      note: (data.note || "").trim(),
+    });
 
-    let cashPaymentId;
-    let bankPaymentId;
-    if (cash > 0.0001) {
-      const p = await Payment.create({
-        partyId: party._id,
-        direction: "receive",
-        amount: cash,
-        method: "cash",
-        date,
-        note: `${noteBase} · nakit`,
-      });
-      cashPaymentId = p._id;
-    }
-    if (bank > 0.0001) {
-      const p = await Payment.create({
-        partyId: party._id,
-        direction: "receive",
-        amount: bank,
-        method: "bank",
-        date,
-        note: `${noteBase} · banka`,
-      });
-      bankPaymentId = p._id;
-    }
-
-    const settled = await applyReceiveToOpenSales(String(party._id), total);
-
-    try {
-      const row = await BranchCiro.create({
-        partyId: party._id,
-        date,
-        cashAmount: cash,
-        bankAmount: bank,
-        note: (data.note || "").trim(),
-        cashPaymentId,
-        bankPaymentId,
-        appliedAllocations: settled.allocations.map((a) => ({
-          saleId: a.saleId,
-          amount: a.amount,
-        })),
-        creditAdded: settled.creditAdded,
-      });
-
-      const populated = await BranchCiro.findById(row._id)
-        .populate("partyId", "name type owned")
-        .lean();
-      return NextResponse.json(
-        {
-          ...populated,
-          appliedToDebts: settled.appliedToDebts,
-          creditAdded: settled.creditAdded,
-          saleCredit: settled.saleCredit,
-        },
-        { status: 201 }
-      );
-    } catch (err) {
-      await reverseReceiveAllocations(
-        String(party._id),
-        settled.allocations,
-        settled.creditAdded
-      );
-      const payIds = [cashPaymentId, bankPaymentId].filter(Boolean);
-      if (payIds.length) await Payment.deleteMany({ _id: { $in: payIds } });
-      throw err;
-    }
+    const populated = await BranchCiro.findById(row._id)
+      .populate("partyId", "name type owned")
+      .lean();
+    return NextResponse.json(populated, { status: 201 });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Hata" },

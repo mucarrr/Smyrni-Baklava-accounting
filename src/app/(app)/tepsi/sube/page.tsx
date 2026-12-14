@@ -144,10 +144,7 @@ export default function SubeCiroPage() {
           note,
         }),
       });
-      const data = await readJsonBody<{
-        appliedToDebts?: number;
-        creditAdded?: number;
-      }>(res);
+      const data = await readJsonBody(res);
       if (!res.ok) {
         setMsgError(true);
         setMsg(jsonErrorMessage(data, "Kaydedilemedi"));
@@ -156,12 +153,8 @@ export default function SubeCiroPage() {
       setCash("");
       setBank("");
       setNote("");
-      const applied = data?.appliedToDebts ?? 0;
-      const credit = data?.creditAdded ?? 0;
       setMsg(
-        `Ciro kaydedildi · kasa +${formatEur((Number(cash || 0) + Number(bank || 0)) || 0)}` +
-          (applied > 0.0001 ? ` · alacak −${formatEur(applied)}` : "") +
-          (credit > 0.0001 ? ` · avans +${formatEur(credit)}` : "")
+        `Ciro kaydedildi (şube K/Z) · ${formatEur(Number(cash || 0) + Number(bank || 0))} — kasa yok`
       );
       loadCiros(partyId);
       loadReport();
@@ -171,7 +164,7 @@ export default function SubeCiroPage() {
   }
 
   async function removeCiro(id: string) {
-    if (!window.confirm("Ciro kaydı ve kasa hareketleri silinsin mi?")) return;
+    if (!window.confirm("Ciro kaydı silinsin mi?")) return;
     const res = await fetch(`/api/branch-ciro/${id}`, { method: "DELETE" });
     if (!res.ok) {
       setMsgError(true);
@@ -189,7 +182,7 @@ export default function SubeCiroPage() {
       <div className="print:hidden">
         <PageHeader
           title="Kendi şube"
-          description="Dükkân cirosu kasaya girer ve tepsi transfer alacağını otomatik düşer. Aylık şube K/Z aşağıda."
+          description="Dükkân cirosu sadece şube K/Z içindir (merkez kasaya yazılmaz). Merkeze para gelince Alacaklar’dan manuel tahsilat gir."
           actions={
             <div className="flex flex-wrap items-end gap-2">
               <button
