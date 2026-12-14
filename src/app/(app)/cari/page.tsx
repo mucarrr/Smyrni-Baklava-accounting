@@ -22,6 +22,7 @@ type Party = {
   customerCode?: string;
   notes?: string;
   salaryAmount?: number;
+  owned?: boolean;
 };
 
 const typeLabel: Record<string, string> = {
@@ -49,6 +50,7 @@ export default function CariPage() {
   const [code, setCode] = useState("");
   const [customerCode, setCustomerCode] = useState("");
   const [salaryAmount, setSalaryAmount] = useState("");
+  const [owned, setOwned] = useState(false);
   const [msg, setMsg] = useState("");
   const [msgError, setMsgError] = useState(false);
 
@@ -59,6 +61,7 @@ export default function CariPage() {
     code: "",
     customerCode: "",
     salaryAmount: "",
+    owned: false,
   });
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -86,7 +89,9 @@ export default function CariPage() {
             "",
             ...itemsSorted.map(
               (p) =>
-                `${typeLabel[p.type] ?? p.type} · ${p.name}${
+                `${typeLabel[p.type] ?? p.type}${
+                  p.type === "store" && p.owned ? " (kendi)" : ""
+                } · ${p.name}${
                   p.customerCode ? ` · kod ${p.customerCode}` : ""
                 }${p.type === "staff" ? ` · maaş ${formatEur(p.salaryAmount ?? 0)}` : ""}`
             ),
@@ -114,6 +119,7 @@ export default function CariPage() {
       customerCode: p.customerCode ?? "",
       salaryAmount:
         p.type === "staff" ? String(p.salaryAmount ?? 0) : "",
+      owned: Boolean(p.owned),
     });
   }
 
@@ -158,6 +164,7 @@ export default function CariPage() {
           editDraft.type === "staff"
             ? Number(editDraft.salaryAmount || 0)
             : 0,
+        owned: editDraft.type === "store" ? editDraft.owned : false,
       }),
     });
     const body = await readJsonBody(res);
@@ -228,6 +235,7 @@ export default function CariPage() {
         code,
         customerCode,
         salaryAmount: type === "staff" ? Number(salaryAmount || 0) : 0,
+        owned: type === "store" ? owned : false,
       }),
     });
     const body = await readJsonBody(res);
@@ -240,6 +248,7 @@ export default function CariPage() {
     setCode("");
     setCustomerCode("");
     setSalaryAmount("");
+    setOwned(false);
     setMsgError(false);
     setMsg("Cari eklendi");
     load();
@@ -309,6 +318,7 @@ export default function CariPage() {
               onChange={(e) => {
                 setType(e.target.value);
                 if (e.target.value !== "staff") setSalaryAmount("");
+                if (e.target.value !== "store") setOwned(false);
               }}
             >
               {Object.entries(typeLabel).map(([k, v]) => (
@@ -318,6 +328,18 @@ export default function CariPage() {
               ))}
             </select>
           </Field>
+          {type === "store" ? (
+            <Field label="Şube türü">
+              <label className="flex h-10.5 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={owned}
+                  onChange={(e) => setOwned(e.target.checked)}
+                />
+                Kendi şube (Smyrni)
+              </label>
+            </Field>
+          ) : null}
           <Field label="AFM (opsiyonel)">
             <input
               className={inputClass}
@@ -416,12 +438,30 @@ export default function CariPage() {
                             </option>
                           ))}
                         </select>
+                        {draftType === "store" ? (
+                          <label className="mt-1 flex items-center gap-1 text-xs print:hidden">
+                            <input
+                              type="checkbox"
+                              checked={editDraft.owned}
+                              onChange={(e) =>
+                                setEditDraft((d) => ({
+                                  ...d,
+                                  owned: e.target.checked,
+                                }))
+                              }
+                            />
+                            Kendi şube
+                          </label>
+                        ) : null}
                         <span className="hidden print:inline">
                           {typeLabel[p.type] ?? p.type}
+                          {p.owned ? " (kendi)" : ""}
                         </span>
                       </>
                     ) : (
-                      typeLabel[p.type] ?? p.type
+                      `${typeLabel[p.type] ?? p.type}${
+                        p.type === "store" && p.owned ? " (kendi)" : ""
+                      }`
                     )}
                   </td>
                   <td className="py-2 align-middle">

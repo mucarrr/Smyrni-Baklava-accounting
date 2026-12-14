@@ -42,6 +42,11 @@ const PartySchema = new Schema(
     saleCredit: { type: Number, default: 0, min: 0 },
     /** Fazla tedarikçi ödemesi; sonraki alımdan düşülür */
     purchaseCredit: { type: Number, default: 0, min: 0 },
+    /**
+     * Kendi şube (Smyrni’ye ait). Franchise değil.
+     * Tepsi = iç transfer; dükkân cirosu ayrı gelir.
+     */
+    owned: { type: Boolean, default: false },
     active: { type: Boolean, default: true },
   },
   { timestamps: true }

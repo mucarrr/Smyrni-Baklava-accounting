@@ -14,6 +14,7 @@ const updateSchema = z.object({
   customerCode: z.string().optional(),
   notes: z.string().optional(),
   salaryAmount: z.number().min(0).optional(),
+  owned: z.boolean().optional(),
   active: z.boolean().optional(),
 });
 
@@ -66,6 +67,12 @@ export async function PATCH(
     }
   } else {
     existing.salaryAmount = 0;
+  }
+
+  if (nextType === "store") {
+    if (data.owned !== undefined) existing.owned = data.owned;
+  } else {
+    existing.owned = false;
   }
 
   await existing.save();

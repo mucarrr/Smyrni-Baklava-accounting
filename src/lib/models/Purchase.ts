@@ -32,12 +32,22 @@ const PurchaseSchema = new Schema(
      */
     isOpening: { type: Boolean, default: false, index: true },
     note: { type: String, default: "" },
+    /** myDATA MARK — aynı gelen fatura iki kez girmesin */
+    mydataMark: { type: String, default: "" },
+    mydataUid: { type: String, default: "" },
   },
   { timestamps: true }
 );
 
 PurchaseSchema.index({ partyId: 1, date: -1 });
 PurchaseSchema.index({ date: -1 });
+PurchaseSchema.index(
+  { mydataMark: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { mydataMark: { $type: "string", $gt: "" } },
+  }
+);
 
 if (process.env.NODE_ENV === "development" && models.Purchase) {
   delete models.Purchase;

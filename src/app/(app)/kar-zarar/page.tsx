@@ -45,6 +45,11 @@ type Report = {
     salesCount: number;
     invoicedCount: number;
     uninvoicedCount: number;
+    internalTransfer?: number;
+    internalTransferNet?: number;
+    internalTransferCount?: number;
+    branchCiro?: number;
+    branchCiroCount?: number;
     cogsSnapshot: number;
   };
   hammadde: {
@@ -90,7 +95,17 @@ function buildShareText(r: Report): string {
     `*Smyrni — Kar / zarar*`,
     r.label,
     "",
-    `Gelir (brüt): ${formatEur(r.gelir.gross)}`,
+    `Merkez gelir (brüt): ${formatEur(r.gelir.gross)}`,
+  ];
+  if (r.gelir.internalTransfer) {
+    lines.push(
+      `  (içinde iç transfer: ${formatEur(r.gelir.internalTransfer)})`
+    );
+  }
+  if (r.gelir.branchCiro) {
+    lines.push(`Şube ciro (ayrı): ${formatEur(r.gelir.branchCiro)}`);
+  }
+  lines.push(
     `Hammadde kullanımı %: ${
       hammaddePct != null ? formatPct(hammaddePct) : "—"
     }`,
@@ -98,15 +113,15 @@ function buildShareText(r: Report): string {
       urunPct != null ? formatPct(urunPct) : "—"
     } (reçete / ciro)`,
     `Hammadde (brüt): ${formatEur(r.hammadde.gross)}`,
-    `İşletme giderleri (brüt): ${formatEur(r.gider.isletme?.gross ?? r.gider.gross)}`,
-  ];
+    `İşletme giderleri (brüt): ${formatEur(r.gider.isletme?.gross ?? r.gider.gross)}`
+  );
   if (r.gider.demirbas?.gross) {
     lines.push(`Demirbaş (brüt): ${formatEur(r.gider.demirbas.gross)}`);
   }
   if (r.gider.extra?.gross) {
     lines.push(`EXTRA (brüt): ${formatEur(r.gider.extra.gross)}`);
   }
-  lines.push(`*Kar/zarar: ${formatEur(r.kar.netGross)}*`);
+  lines.push(`*Merkez kar/zarar: ${formatEur(r.kar.netGross)}*`);
   if (r.gider.byCategory.length) {
     lines.push("", "*Giderler:*");
     for (const c of r.gider.byCategory) {
@@ -291,9 +306,15 @@ function ReportBody() {
               {report.label}
             </h2>
             <p className="text-sm text-(--muted)">
-              {report.gelir.salesCount} satış
+              {report.gelir.salesCount} merkez satış
+              {report.gelir.internalTransferCount
+                ? ` · ${report.gelir.internalTransferCount} iç transfer (${formatEur(report.gelir.internalTransfer ?? 0)})`
+                : ""}
               {report.gelir.uninvoicedCount
                 ? ` · ${report.gelir.uninvoicedCount} faturasız`
+                : ""}
+              {report.gelir.branchCiro
+                ? ` · şube ciro ayrı ${formatEur(report.gelir.branchCiro)}`
                 : ""}
               {" · "}
               {report.hammadde.movementCount} hammadde çıkışı
@@ -304,7 +325,7 @@ function ReportBody() {
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <SummaryCard
-              label="Gelir (brüt)"
+              label="Merkez gelir (brüt)"
               value={report.gelir.gross}
               tone="green"
             />
@@ -319,7 +340,7 @@ function ReportBody() {
               tone="rose"
             />
             <SummaryCard
-              label="Kar / zarar"
+              label="Merkez kar / zarar"
               value={report.kar.netGross}
               emphasize
             />
@@ -333,6 +354,20 @@ function ReportBody() {
               }
             />
           </div>
+
+          {(report.gelir.branchCiro ?? 0) > 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <SummaryCard
+                label="Şube ciro (ayrı)"
+                value={report.gelir.branchCiro ?? 0}
+                tone="green"
+              />
+              <p className="flex items-end text-xs text-(--muted) sm:col-span-1 lg:col-span-3">
+                Kendi şube cirosu merkez gelire dahil değil. Detay: Kendi şube /
+                şube K/Z.
+              </p>
+            </div>
+          ) : null}
 
           {report.gider.demirbas?.gross || report.gider.extra?.gross ? (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 print:hidden">

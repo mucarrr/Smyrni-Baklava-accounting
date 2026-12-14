@@ -4,6 +4,7 @@ import { connectDb } from "@/lib/mongodb";
 import { requireSession, requireWriteSession } from "@/lib/api";
 import { Sale } from "@/lib/models/Sale";
 import { Payment } from "@/lib/models/Payment";
+import { Party } from "@/lib/models/Party";
 import { applyStockMovement } from "@/lib/stock";
 import { Recipe } from "@/lib/models/Product";
 import { buildSaleLines, rememberPartyPrices } from "@/lib/sales";
@@ -56,7 +57,7 @@ export async function GET(req: Request) {
     : {};
 
   const populate = [
-    { path: "partyId", select: "name type code" },
+    { path: "partyId", select: "name type code owned" },
     { path: "lines.productId", select: "name unit" },
   ];
 
@@ -129,9 +130,85 @@ export async function POST(req: Request) {
 
   try {
     await connectDb();
+    const party = await Party.findById(data.partyId).lean();
+    if (!party || party.active === false) {
+      throw new Error("Cari bulunamadı");
+    }
+    const isInternal =
+      party.type === "store" && party.owned === true;
+
     const built = await buildSaleLines(data.partyId, data.lines, {
-      invoiced: data.invoiced,
+      invoiced: isInternal ? false : data.invoiced,
     });
+
+    if (isInternal) {
+      const noteBits = [
+        "İç transfer",
+        (data.note ?? "").trim(),
+      ].filter(Boolean);
+      const creditApplied = await takeCustomerCredit(
+        data.partyId,
+        built.totalGross
+      );
+      let sale;
+      try {
+        sale = await Sale.create({
+          partyId: data.partyId,
+          date,
+          lines: built.lines,
+          totalRevenue: built.totalGross,
+          totalNet: built.totalNet,
+          totalCogs: built.totalCogs,
+          transferNet: built.totalNet,
+          transferGross: built.totalGross,
+          invoiced: false,
+          isInternalTransfer: true,
+          paidAmount: creditApplied,
+          note: noteBits.join(" · "),
+        });
+      } catch (err) {
+        await restoreCustomerCredit(data.partyId, creditApplied);
+        throw err;
+      }
+
+      await rememberPartyPrices(
+        data.partyId,
+        built.lines.map((l) => ({
+          productId: String(l.productId),
+          unitPrice: l.unitPrice,
+        }))
+      );
+
+      for (const line of built.lines) {
+        const recipe = await Recipe.findOne({ productId: line.productId });
+        if (!recipe) continue;
+        const waste = 1 + (recipe.wastePercent ?? 0) / 100;
+        for (const r of recipe.lines) {
+          await applyStockMovement({
+            materialId: r.materialId,
+            type: "consume",
+            qty: -(r.qty * line.qty * waste),
+            date,
+            partyId: data.partyId,
+            saleId: sale._id,
+            note: "İç transfer stok",
+          });
+        }
+      }
+
+      const party = await Party.findById(data.partyId).select("saleCredit").lean();
+      return NextResponse.json(
+        {
+          ...sale.toObject(),
+          creditApplied,
+          appliedToOtherDebts: 0,
+          creditAdded: 0,
+          saleCredit: roundMoney(party?.saleCredit ?? 0),
+        },
+        { status: 201 }
+      );
+    }
+
     const cash = roundMoney(data.paidAmount ?? 0);
     const creditApplied = await takeCustomerCredit(
       data.partyId,
@@ -155,6 +232,9 @@ export async function POST(req: Request) {
         totalNet: built.totalNet,
         totalCogs: built.totalCogs,
         invoiced: built.invoiced,
+        isInternalTransfer: false,
+        transferNet: 0,
+        transferGross: 0,
         paidAmount: roundMoney(creditApplied + appliedCash),
         note: noteBits.filter(Boolean).join(" · "),
       });

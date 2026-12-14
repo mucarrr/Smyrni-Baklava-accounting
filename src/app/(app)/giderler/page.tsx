@@ -38,8 +38,21 @@ const CATEGORIES = [
   "demirbaş",
   "EXTRA",
   "EFKA",
+  "GLYFADA SUBE",
   "diğer",
 ] as const;
+
+/** Kendi şube gider kategorisi ↔ cari eşlemesi */
+const BRANCH_CATEGORY_BY_HINT: { hint: RegExp; category: string }[] = [
+  { hint: /gl[iy]fada/i, category: "GLYFADA SUBE" },
+];
+
+function branchCategoryForParty(name: string): string | null {
+  for (const row of BRANCH_CATEGORY_BY_HINT) {
+    if (row.hint.test(name)) return row.category;
+  }
+  return null;
+}
 
 const PRESET = new Set<string>(CATEGORIES);
 const NEW_CATEGORY = "__yeni__";
@@ -71,6 +84,7 @@ type ExpenseRow = {
   isOpening?: boolean;
   recurringKey?: string;
   partyId?: string | { _id?: string; name?: string; type?: string };
+  branchPartyId?: string | { _id?: string; name?: string; owned?: boolean };
 };
 
 function isStaffSalary(row: {
@@ -104,6 +118,10 @@ export default function GiderlerPage() {
   const [date, setDate] = useState(todayInputValue());
   const [method, setMethod] = useState("bank");
   const [monthlyRecurring, setMonthlyRecurring] = useState(false);
+  const [branchPartyId, setBranchPartyId] = useState("");
+  const [ownedBranches, setOwnedBranches] = useState<
+    { _id: string; name: string }[]
+  >([]);
   const [msg, setMsg] = useState("");
   const [msgError, setMsgError] = useState(false);
 
@@ -176,6 +194,49 @@ export default function GiderlerPage() {
     const res = await fetch("/api/expenses");
     const data = await readJsonBody<ExpenseRow[]>(res);
     if (res.ok && data) setItems(data);
+  }
+
+  useEffect(() => {
+    fetch("/api/parties?type=store")
+      .then((r) => readJsonBody<{ _id: string; name: string; owned?: boolean }[]>(r))
+      .then((data) => {
+        setOwnedBranches(
+          Array.isArray(data) ? data.filter((p) => p.owned) : []
+        );
+      })
+      .catch(() => setOwnedBranches([]));
+  }, []);
+
+  const branchOptions = useMemo(
+    () => [
+      { value: "", label: "— Şirket (ortak)", keywords: "ortak şirket" },
+      ...ownedBranches.map((b) => ({
+        value: b._id,
+        label: b.name,
+        keywords: `şube ${b.name}`,
+      })),
+    ],
+    [ownedBranches]
+  );
+
+  function onBranchChange(nextId: string) {
+    setBranchPartyId(nextId);
+    const branch = ownedBranches.find((b) => b._id === nextId);
+    if (!branch) return;
+    const cat = branchCategoryForParty(branch.name);
+    if (cat) {
+      setCategorySelect(cat);
+      setCustomCategory("");
+      if (!canRecurringCategory(cat)) setMonthlyRecurring(false);
+    }
+  }
+
+  function syncBranchFromCategory(next: string) {
+    if (!next || next === NEW_CATEGORY) return;
+    const match = BRANCH_CATEGORY_BY_HINT.find((r) => r.category === next);
+    if (!match || branchPartyId) return;
+    const branch = ownedBranches.find((b) => match.hint.test(b.name));
+    if (branch) setBranchPartyId(branch._id);
   }
 
   async function loadTemplates() {
@@ -307,6 +368,7 @@ export default function GiderlerPage() {
         date: dateInputToIso(date),
         method,
         monthlyRecurring: wantRecurring,
+        branchPartyId: branchPartyId || undefined,
       }),
     });
     const data = await readJsonBody<{
@@ -323,6 +385,7 @@ export default function GiderlerPage() {
     setAmountNet("");
     setDate(todayInputValue());
     setCustomCategory("");
+    setBranchPartyId("");
     if (categorySelect === NEW_CATEGORY) {
       setCategorySelect(category);
     }
@@ -644,6 +707,7 @@ export default function GiderlerPage() {
                 if (next !== NEW_CATEGORY) {
                   setCustomCategory("");
                   if (!canRecurringCategory(next)) setMonthlyRecurring(false);
+                  syncBranchFromCategory(next);
                 } else {
                   setMonthlyRecurring(false);
                 }
@@ -720,6 +784,16 @@ export default function GiderlerPage() {
               placeholder="örn. Dükkan kirası"
             />
           </Field>
+          {ownedBranches.length ? (
+            <Field label="Şube (kendi)">
+              <SearchableSelect
+                value={branchPartyId}
+                onChange={onBranchChange}
+                options={branchOptions}
+                placeholder="Ortak / şube"
+              />
+            </Field>
+          ) : null}
 
           <label
             className={`md:col-span-2 lg:col-span-3 flex items-start gap-2 rounded border border-(--line) bg-(--bg) px-3 py-2 text-sm ${canRecurring ? "" : "opacity-60"}`}

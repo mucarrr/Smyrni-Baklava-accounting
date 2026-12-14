@@ -5,8 +5,10 @@ import { Sale } from "@/lib/models/Sale";
 import { Expense } from "@/lib/models/Payment";
 import { StockMovement } from "@/lib/models/StockMovement";
 import { Material } from "@/lib/models/Material";
+import { BranchCiro } from "@/lib/models/BranchCiro";
 import { applyRecurringForMonth } from "@/lib/expenses-recurring";
 import { grossFromNet, roundMoney } from "@/lib/vat";
+import "@/lib/models/register";
 
 export const dynamic = "force-dynamic";
 
@@ -36,12 +38,14 @@ export async function GET(req: Request) {
     }
   }
 
-  const [sales, expenses, consumes] = await Promise.all([
+  const [sales, expenses, consumes, branchCiros] = await Promise.all([
     Sale.find({
       date: { $gte: start, $lt: end },
       isOpening: { $ne: true },
     })
-      .select("totalRevenue totalNet totalCogs invoiced")
+      .select(
+        "totalRevenue totalNet totalCogs invoiced isInternalTransfer transferNet transferGross"
+      )
       .lean(),
     Expense.find({
       date: { $gte: start, $lt: end },
@@ -53,6 +57,9 @@ export async function GET(req: Request) {
     StockMovement.find({
       date: { $gte: start, $lt: end },
       type: "consume",
+    }).lean(),
+    BranchCiro.find({
+      date: { $gte: start, $lt: end },
     }).lean(),
   ]);
 
@@ -67,16 +74,40 @@ export async function GET(req: Request) {
   let cogsSnapshot = 0;
   let salesInvoiced = 0;
   let salesUninvoiced = 0;
+  let externalSalesCount = 0;
+  let internalTransferCount = 0;
+  let internalTransferNet = 0;
+  let internalTransferGross = 0;
   for (const s of sales) {
+    cogsSnapshot += s.totalCogs ?? 0;
+    if (s.isInternalTransfer) {
+      const tNet = s.transferNet ?? 0;
+      const tGross = s.transferGross ?? 0;
+      revenueNet += tNet;
+      revenueGross += tGross;
+      internalTransferNet += tNet;
+      internalTransferGross += tGross;
+      internalTransferCount += 1;
+      continue;
+    }
     revenueNet += s.totalNet ?? 0;
     revenueGross += s.totalRevenue ?? 0;
-    cogsSnapshot += s.totalCogs ?? 0;
+    externalSalesCount += 1;
     if (s.invoiced === false) salesUninvoiced += 1;
     else salesInvoiced += 1;
   }
+  let branchCiroTotal = 0;
+  for (const c of branchCiros) {
+    branchCiroTotal += (c.cashAmount ?? 0) + (c.bankAmount ?? 0);
+  }
+  // Kendi şube dükkân cirosu merkeze dahil değil — ayrı raporlanır
+  // İç transfer (şubeye giden ürün özel fiyatı) merkez gelire dahil
+  branchCiroTotal = roundMoney(branchCiroTotal);
   revenueNet = roundMoney(revenueNet);
   revenueGross = roundMoney(revenueGross);
   cogsSnapshot = roundMoney(cogsSnapshot);
+  internalTransferNet = roundMoney(internalTransferNet);
+  internalTransferGross = roundMoney(internalTransferGross);
 
   const byCategory = new Map<
     string,
@@ -227,9 +258,14 @@ export async function GET(req: Request) {
     gelir: {
       net: revenueNet,
       gross: revenueGross,
-      salesCount: sales.length,
+      salesCount: externalSalesCount,
       invoicedCount: salesInvoiced,
       uninvoicedCount: salesUninvoiced,
+      internalTransfer: internalTransferGross,
+      internalTransferNet,
+      internalTransferCount,
+      branchCiro: branchCiroTotal,
+      branchCiroCount: branchCiros.length,
       cogsSnapshot,
     },
     hammadde: {

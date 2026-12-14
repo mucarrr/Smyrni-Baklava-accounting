@@ -91,6 +91,48 @@ function emptyLine(): DraftLine {
   };
 }
 
+type MydataRecvLine = {
+  lineNumber: number;
+  itemCode: string;
+  description: string;
+  qty: number;
+  unitPrice: number;
+  netValue: number;
+  vatRate: number;
+  materialId: string | null;
+  materialName: string | null;
+  suggestedMaterialId: string | null;
+  suggestedMaterialName: string | null;
+};
+
+type MydataRecvPreview = {
+  invoice: {
+    mark: string;
+    issueDate: string;
+    series: string;
+    aa: string;
+    issuerVat: string;
+    issuerName: string;
+    totalNet: number;
+    totalVat: number;
+    totalGross: number;
+  };
+  alreadyImported: boolean;
+  party: { _id: string; name: string; code?: string } | null;
+  lines: MydataRecvLine[];
+};
+
+type MydataRecvListItem = {
+  mark: string;
+  issueDate: string;
+  series: string;
+  aa: string;
+  issuerName: string;
+  issuerVat: string;
+  totalGross: number;
+  alreadyImported: boolean;
+};
+
 function draftFromPurchaseLine(line?: PurchaseLine): DraftLine {
   const vat =
     line?.vatRate === 0 || line?.vatRate === 0.13 || line?.vatRate === 0.24
@@ -134,6 +176,17 @@ export default function AlimlarPage() {
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState("bank");
   const [payBusy, setPayBusy] = useState(false);
+
+  const [mydataDate, setMydataDate] = useState(todayInputValue());
+  const [mydataList, setMydataList] = useState<MydataRecvListItem[]>([]);
+  const [mydataPreview, setMydataPreview] = useState<MydataRecvPreview | null>(
+    null
+  );
+  const [mydataPartyId, setMydataPartyId] = useState("");
+  const [mydataMaterialMap, setMydataMaterialMap] = useState<
+    Record<string, string>
+  >({});
+  const [mydataBusy, setMydataBusy] = useState(false);
 
   async function load() {
     const [p, m, pu] = await Promise.all([
@@ -640,6 +693,180 @@ export default function AlimlarPage() {
     load();
   }
 
+  function applyMydataPreview(preview: MydataRecvPreview) {
+    setMydataPreview(preview);
+    setMydataPartyId(preview.party?._id ?? "");
+    const init: Record<string, string> = {};
+    for (const line of preview.lines) {
+      const code = line.itemCode || `line-${line.lineNumber}`;
+      init[code] =
+        line.materialId ||
+        line.suggestedMaterialId ||
+        init[code] ||
+        "";
+    }
+    setMydataMaterialMap(init);
+    if (preview.alreadyImported) {
+      setMsgError(true);
+      setMsg(
+        `Bu fatura zaten aktarılmış (${preview.invoice.series} ${preview.invoice.aa})`
+      );
+    }
+  }
+
+  async function listMydataReceived() {
+    setMydataBusy(true);
+    setMsg("");
+    setMsgError(false);
+    setMydataPreview(null);
+    try {
+      const res = await fetch(
+        `/api/mydata/received/invoices?date=${encodeURIComponent(mydataDate)}`
+      );
+      const data = await readJsonBody<{ items?: MydataRecvListItem[] }>(res);
+      if (!res.ok) {
+        setMsgError(true);
+        setMsg(jsonErrorMessage(data, "Liste alınamadı"));
+        setMydataList([]);
+        return;
+      }
+      const items = Array.isArray(data?.items) ? data.items : [];
+      setMydataList(items);
+      if (!items.length) {
+        setMsgError(true);
+        setMsg("Bu tarihte size kesilmiş fatura yok");
+      }
+    } catch (e) {
+      setMsgError(true);
+      setMsg(e instanceof Error ? e.message : "Liste alınamadı");
+    } finally {
+      setMydataBusy(false);
+    }
+  }
+
+  async function openMydataReceived(item: MydataRecvListItem) {
+    setMydataBusy(true);
+    setMsg("");
+    setMsgError(false);
+    try {
+      const qs = new URLSearchParams({
+        mark: item.mark,
+        date: item.issueDate || mydataDate,
+      });
+      const res = await fetch(`/api/mydata/received/invoice?${qs}`);
+      const data = await readJsonBody(res);
+      if (!res.ok) {
+        setMsgError(true);
+        setMsg(jsonErrorMessage(data, "Fatura açılamadı"));
+        return;
+      }
+      applyMydataPreview(data as MydataRecvPreview);
+    } catch (e) {
+      setMsgError(true);
+      setMsg(e instanceof Error ? e.message : "Fatura açılamadı");
+    } finally {
+      setMydataBusy(false);
+    }
+  }
+
+  async function fetchLastMydataReceived() {
+    setMydataBusy(true);
+    setMsg("");
+    setMsgError(false);
+    try {
+      const res = await fetch("/api/mydata/received/invoice");
+      const data = await readJsonBody(res);
+      if (!res.ok) {
+        setMsgError(true);
+        setMsg(jsonErrorMessage(data, "Fatura çekilemedi"));
+        return;
+      }
+      applyMydataPreview(data as MydataRecvPreview);
+    } catch (e) {
+      setMsgError(true);
+      setMsg(e instanceof Error ? e.message : "Fatura çekilemedi");
+    } finally {
+      setMydataBusy(false);
+    }
+  }
+
+  async function importMydataReceived() {
+    if (!mydataPreview) return;
+    if (mydataPreview.alreadyImported) {
+      setMsgError(true);
+      setMsg("Bu fatura zaten aktarılmış");
+      return;
+    }
+    if (!mydataPartyId) {
+      setMsgError(true);
+      setMsg("Tedarikçi seçin");
+      return;
+    }
+    const materialMaps: {
+      itemCode: string;
+      materialId: string;
+      description?: string;
+    }[] = [];
+    for (const line of mydataPreview.lines) {
+      const code = line.itemCode || `line-${line.lineNumber}`;
+      const materialId = mydataMaterialMap[code] || line.materialId || "";
+      if (!materialId) {
+        setMsgError(true);
+        setMsg(`Malzeme eşle: ${line.description || code}`);
+        return;
+      }
+      if (line.itemCode) {
+        materialMaps.push({
+          itemCode: line.itemCode,
+          materialId,
+          description: line.description,
+        });
+      }
+    }
+
+    setMydataBusy(true);
+    setMsg("");
+    setMsgError(false);
+    try {
+      const res = await fetch("/api/mydata/received/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mark: mydataPreview.invoice.mark,
+          issueDate: mydataPreview.invoice.issueDate,
+          partyId: mydataPartyId,
+          materialMaps,
+          savePartyAfm: true,
+        }),
+      });
+      const data = await readJsonBody(res);
+      if (!res.ok) {
+        setMsgError(true);
+        setMsg(jsonErrorMessage(data, "Aktarım başarısız"));
+        return;
+      }
+      setMsg(
+        `Alım aktarıldı · ${mydataPreview.invoice.series} ${mydataPreview.invoice.aa} · ${formatEur(mydataPreview.invoice.totalGross)}`
+      );
+      setMydataPreview(null);
+      setMydataMaterialMap({});
+      setMydataPartyId("");
+      setMydataList((prev) =>
+        prev.map((x) =>
+          x.mark === mydataPreview.invoice.mark
+            ? { ...x, alreadyImported: true }
+            : x
+        )
+      );
+      load();
+    } catch (e) {
+      setMsgError(true);
+      setMsg(e instanceof Error ? e.message : "Aktarım başarısız");
+    } finally {
+      setMydataBusy(false);
+    }
+  }
+
   return (
     <div>
       <div className="print:hidden">
@@ -664,6 +891,232 @@ export default function AlimlarPage() {
             {msg}
           </p>
         ) : null}
+
+        <Panel className="mb-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="rounded-md bg-[#1a4f7a] px-3 py-1.5 text-sm font-semibold text-white">
+              myDATA gelen fatura
+            </h3>
+            <div className="flex flex-wrap gap-2">
+              {mydataPreview ? (
+                <button
+                  type="button"
+                  className={btnGhost}
+                  disabled={mydataBusy}
+                  onClick={() => {
+                    setMydataPreview(null);
+                    setMydataMaterialMap({});
+                    setMydataPartyId("");
+                  }}
+                >
+                  Listeye dön
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={btnGhost}
+                disabled={mydataBusy}
+                onClick={fetchLastMydataReceived}
+              >
+                Son fatura
+              </button>
+              <button
+                type="button"
+                className={btnPrimary}
+                disabled={mydataBusy}
+                onClick={listMydataReceived}
+              >
+                {mydataBusy ? "Çekiliyor…" : "Günü listele"}
+              </button>
+            </div>
+          </div>
+
+          <div className="mb-3 grid max-w-xs gap-2">
+            <Field label="Fatura tarihi">
+              <input
+                className={inputClass}
+                type="date"
+                value={mydataDate}
+                onChange={(e) => setMydataDate(e.target.value)}
+              />
+            </Field>
+          </div>
+
+          {mydataPreview ? (
+            <div className="space-y-3">
+              <div className="grid gap-2 text-sm md:grid-cols-2">
+                <p>
+                  <span className="text-(--muted)">Fatura · </span>
+                  {mydataPreview.invoice.series} {mydataPreview.invoice.aa}
+                  <span className="text-(--muted)">
+                    {" "}
+                    · {mydataPreview.invoice.issueDate}
+                  </span>
+                </p>
+                <p>
+                  <span className="text-(--muted)">Tedarikçi · </span>
+                  {mydataPreview.invoice.issuerName}
+                  {mydataPreview.invoice.issuerVat
+                    ? ` · AFM ${mydataPreview.invoice.issuerVat}`
+                    : ""}
+                </p>
+                <p>
+                  <span className="text-(--muted)">Toplam · </span>
+                  {formatEur(mydataPreview.invoice.totalGross)}
+                </p>
+                <p className="truncate text-(--muted)">
+                  MARK {mydataPreview.invoice.mark}
+                </p>
+              </div>
+
+              <Field label="Tedarikçi">
+                <SearchableSelect
+                  required
+                  placeholder={
+                    mydataPreview.party
+                      ? "AFM eşleşti — değiştirilebilir"
+                      : "AFM yok — tedarikçi seç"
+                  }
+                  value={mydataPartyId}
+                  onChange={setMydataPartyId}
+                  options={supplierOptions}
+                />
+              </Field>
+
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-160 text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-(--line) text-(--muted)">
+                      <th className="py-1 pr-2 font-medium">Kalem</th>
+                      <th className="py-1 pr-2 font-medium">Miktar</th>
+                      <th className="py-1 pr-2 font-medium">Net</th>
+                      <th className="py-1 font-medium">Malzeme eşlemesi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {mydataPreview.lines.map((line) => {
+                      const code =
+                        line.itemCode || `line-${line.lineNumber}`;
+                      return (
+                        <tr
+                          key={`${code}-${line.lineNumber}`}
+                          className="border-b border-(--line)/60 align-top"
+                        >
+                          <td className="py-2 pr-2">
+                            <div className="font-medium">
+                              {line.description}
+                            </div>
+                            <div className="text-xs text-(--muted)">
+                              {line.itemCode || "—"} ·{" "}
+                              {formatEur(line.unitPrice)}/birim · KDV %
+                              {Math.round(line.vatRate * 100)}
+                            </div>
+                          </td>
+                          <td className="py-2 pr-2 whitespace-nowrap">
+                            {line.qty}
+                          </td>
+                          <td className="py-2 pr-2 whitespace-nowrap">
+                            {formatEur(line.netValue)}
+                          </td>
+                          <td className="py-2">
+                            <SearchableSelect
+                              placeholder="Malzeme seç"
+                              value={mydataMaterialMap[code] || ""}
+                              onChange={(id) =>
+                                setMydataMaterialMap((prev) => ({
+                                  ...prev,
+                                  [code]: id,
+                                }))
+                              }
+                              options={materialOptions}
+                            />
+                            {!line.materialId &&
+                            line.suggestedMaterialName ? (
+                              <p className="mt-1 text-xs text-(--muted)">
+                                öneri: {line.suggestedMaterialName}
+                              </p>
+                            ) : null}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className={btnPrimary}
+                  disabled={
+                    mydataBusy ||
+                    mydataPreview.alreadyImported ||
+                    !mydataPartyId
+                  }
+                  onClick={importMydataReceived}
+                >
+                  {mydataBusy ? "Aktarılıyor…" : "Alıma aktar"}
+                </button>
+                {mydataPreview.alreadyImported ? (
+                  <span className="text-sm text-red-700">
+                    Bu MARK daha önce aktarılmış
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          ) : mydataList.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-140 text-left text-sm">
+                <thead>
+                  <tr className="border-b border-(--line) text-(--muted)">
+                    <th className="py-1 pr-2 font-medium">No</th>
+                    <th className="py-1 pr-2 font-medium">Tedarikçi</th>
+                    <th className="py-1 pr-2 font-medium">Tutar</th>
+                    <th className="py-1 font-medium" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {mydataList.map((item) => (
+                    <tr
+                      key={item.mark}
+                      className="border-b border-(--line)/60"
+                    >
+                      <td className="py-2 pr-2 whitespace-nowrap">
+                        {item.series} {item.aa}
+                        <div className="text-xs text-(--muted)">
+                          {item.issueDate}
+                          {item.alreadyImported ? " · aktarıldı" : ""}
+                        </div>
+                      </td>
+                      <td className="py-2 pr-2">
+                        {item.issuerName || "—"}
+                      </td>
+                      <td className="py-2 pr-2 whitespace-nowrap">
+                        {formatEur(item.totalGross)}
+                      </td>
+                      <td className="py-2 text-right">
+                        <button
+                          type="button"
+                          className={btnGhost}
+                          disabled={mydataBusy}
+                          onClick={() => openMydataReceived(item)}
+                        >
+                          Aç
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-sm text-(--muted)">
+              Size kesilen faturalar (RequestDocs). Tarih →{" "}
+              <strong>Günü listele</strong> veya <strong>Son fatura</strong>.
+              Aktarım stoka girer + tedarikçi borcu açar.
+            </p>
+          )}
+        </Panel>
 
         <Panel className="mb-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

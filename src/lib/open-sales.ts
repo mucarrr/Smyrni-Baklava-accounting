@@ -1,4 +1,4 @@
-/** Mongo $expr: satışta kalan alacak > 0 */
+/** Mongo $expr: satışta kalan alacak > 0 (iç transfer dahil) */
 export function openSaleRemainingMatch() {
   return {
     $expr: {
@@ -17,7 +17,7 @@ export function openSaleRemainingMatch() {
 
 /**
  * Açık alacak + (açılışta fazla tahsilat / eksi bakiye).
- * Alacaklar listesi için.
+ * Alacaklar listesi için — iç transfer (kendi şube) dahil.
  */
 export function openReceivableMatch() {
   return {

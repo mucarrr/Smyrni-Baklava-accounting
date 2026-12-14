@@ -65,6 +65,8 @@ const ExpenseSchema = new Schema(
     /** Tercih edilen / planlanan ödeme yöntemi */
     method: { type: String, enum: EXPENSE_METHODS, default: "cash" },
     partyId: { type: Types.ObjectId, ref: "Party" },
+    /** Kendi şube gideri (owned store) — şube K/Z */
+    branchPartyId: { type: Types.ObjectId, ref: "Party", index: true },
     /** Ödenen brüt tutar (borç = KDV’li toplam − paidAmount) */
     paidAmount: { type: Number, default: 0, min: 0 },
     /** Aylık otomatik ekleme tekrarı engellemek için: recurring:{id} | salary:{partyId} */
@@ -84,6 +86,7 @@ const ExpenseSchema = new Schema(
 
 ExpenseSchema.index({ date: -1 });
 ExpenseSchema.index({ category: 1, date: -1 });
+ExpenseSchema.index({ branchPartyId: 1, date: -1 });
 
 if (process.env.NODE_ENV === "development" && models.Expense) {
   delete models.Expense;

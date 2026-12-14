@@ -2,14 +2,16 @@ import { Sale } from "@/lib/models/Sale";
 import { Party } from "@/lib/models/Party";
 import { roundMoney } from "@/lib/vat";
 
-/** Fazla tahsilatı diğer açık alacaklara, kalanı müşteri avansına yazar. */
-export async function settleCustomerExcess(
+export type SaleReceiveAllocation = { saleId: string; amount: number };
+
+/** Tahsilatı açık satışlara FIFO uygular; kalanı avansa yazar. */
+export async function applyReceiveToOpenSales(
   partyId: string,
-  excess: number,
+  amount: number,
   exceptSaleId?: string
 ) {
-  let left = roundMoney(excess);
-  let appliedToDebts = 0;
+  let left = roundMoney(amount);
+  const allocations: SaleReceiveAllocation[] = [];
   if (left > 0.0001) {
     const sales = await Sale.find({
       partyId,
@@ -23,28 +25,74 @@ export async function settleCustomerExcess(
       const take = roundMoney(Math.min(left, rem));
       sale.paidAmount = roundMoney((sale.paidAmount ?? 0) + take);
       await sale.save();
+      allocations.push({ saleId: String(sale._id), amount: take });
       left = roundMoney(left - take);
-      appliedToDebts = roundMoney(appliedToDebts + take);
     }
   }
 
   let saleCredit = 0;
-  if (left > 0.0001) {
+  const creditAdded = left > 0.0001 ? left : 0;
+  if (creditAdded > 0.0001) {
     const party = await Party.findByIdAndUpdate(
       partyId,
-      { $inc: { saleCredit: left } },
+      { $inc: { saleCredit: creditAdded } },
       { new: true }
     );
-    saleCredit = roundMoney(party?.saleCredit ?? left);
+    saleCredit = roundMoney(party?.saleCredit ?? creditAdded);
   } else {
     const party = await Party.findById(partyId).select("saleCredit").lean();
     saleCredit = roundMoney(party?.saleCredit ?? 0);
   }
 
   return {
-    appliedToDebts,
-    creditAdded: left > 0.0001 ? left : 0,
+    allocations,
+    appliedToDebts: roundMoney(
+      allocations.reduce((s, a) => s + a.amount, 0)
+    ),
+    creditAdded,
     saleCredit,
+  };
+}
+
+/** applyReceiveToOpenSales tersine: paidAmount + avans geri al */
+export async function reverseReceiveAllocations(
+  partyId: string,
+  allocations: SaleReceiveAllocation[],
+  creditAdded = 0
+) {
+  for (const a of allocations) {
+    const take = roundMoney(a.amount);
+    if (take <= 0.0001) continue;
+    const sale = await Sale.findById(a.saleId);
+    if (!sale) continue;
+    sale.paidAmount = roundMoney(
+      Math.max(0, (sale.paidAmount ?? 0) - take)
+    );
+    await sale.save();
+  }
+  const credit = roundMoney(creditAdded);
+  if (credit > 0.0001) {
+    const party = await Party.findById(partyId);
+    if (party) {
+      party.saleCredit = roundMoney(
+        Math.max(0, (party.saleCredit ?? 0) - credit)
+      );
+      await party.save();
+    }
+  }
+}
+
+/** Fazla tahsilatı diğer açık alacaklara, kalanı müşteri avansına yazar. */
+export async function settleCustomerExcess(
+  partyId: string,
+  excess: number,
+  exceptSaleId?: string
+) {
+  const r = await applyReceiveToOpenSales(partyId, excess, exceptSaleId);
+  return {
+    appliedToDebts: r.appliedToDebts,
+    creditAdded: r.creditAdded,
+    saleCredit: r.saleCredit,
   };
 }
 

@@ -12,6 +12,7 @@ const links = [
   { href: "/kasa", label: "Kasa", tone: "bg-[#e7f3ec] text-[#143d2b]" },
   { href: "/kar-zarar", label: "Kar / zarar", tone: "bg-[#e7f3ec] text-[#143d2b]" },
   { href: "/tepsi", label: "Günlük satışlar", tone: "bg-[#e7f3ec] text-[#143d2b]" },
+  { href: "/tepsi/sube", label: "Kendi şube", tone: "bg-[#e7f3ec] text-[#143d2b]" },
   { href: "/tepsi/aylik", label: "Aylık satışlar", tone: "bg-[#e7f3ec] text-[#143d2b]" },
   { href: "/cari", label: "Cari", tone: "bg-[#e7f0f8] text-[#163a66]" },
   { href: "/cari/hesap-ozeti", label: "Hesap özeti", tone: "bg-[#e7f0f8] text-[#163a66]" },

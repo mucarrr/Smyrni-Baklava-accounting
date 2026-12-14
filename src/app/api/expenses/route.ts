@@ -22,6 +22,8 @@ const schema = z.object({
   date: z.string().min(1),
   method: z.enum(EXPENSE_METHODS).optional(),
   partyId: z.string().optional(),
+  /** Kendi şube gideri */
+  branchPartyId: z.string().optional(),
   /** Girişte işaretlenirse sonraki aylarda otomatik eklenir */
   monthlyRecurring: z.boolean().optional(),
 });
@@ -41,6 +43,7 @@ export async function GET() {
     .sort({ date: -1, createdAt: -1 })
     .limit(200)
     .populate("partyId", "name type")
+    .populate("branchPartyId", "name type owned")
     .lean();
   return NextResponse.json(items);
 }
@@ -109,6 +112,7 @@ export async function POST(req: Request) {
       date: data.monthlyRecurring ? due : entered,
       method: data.method ?? "cash",
       partyId: data.partyId || undefined,
+      branchPartyId: data.branchPartyId || undefined,
       paidAmount: 0,
       recurringKey,
       recurringMonth,
@@ -116,6 +120,7 @@ export async function POST(req: Request) {
 
     const populated = await Expense.findById(item._id)
       .populate("partyId", "name type")
+      .populate("branchPartyId", "name type owned")
       .lean();
     return NextResponse.json(
       { ...populated, monthlyRecurring: !!data.monthlyRecurring },

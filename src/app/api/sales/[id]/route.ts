@@ -83,18 +83,45 @@ export async function PATCH(
             })
           );
       const built = await buildSaleLines(partyId, inputLines, {
-        invoiced: sale.invoiced !== false,
+        invoiced: sale.isInternalTransfer
+          ? false
+          : sale.invoiced !== false,
       });
-      const over = roundMoney((sale.paidAmount ?? 0) - built.totalGross);
-      if (over > 0.0001) {
-        sale.paidAmount = built.totalGross;
-        await settleCustomerExcess(String(sale.partyId), over, String(sale._id));
+      if (sale.isInternalTransfer) {
+        const over = roundMoney((sale.paidAmount ?? 0) - built.totalGross);
+        if (over > 0.0001) {
+          sale.paidAmount = built.totalGross;
+          await settleCustomerExcess(
+            String(sale.partyId),
+            over,
+            String(sale._id)
+          );
+        }
+        sale.lines = built.lines as typeof sale.lines;
+        sale.totalRevenue = built.totalGross;
+        sale.totalNet = built.totalNet;
+        sale.totalCogs = built.totalCogs;
+        sale.transferNet = built.totalNet;
+        sale.transferGross = built.totalGross;
+        sale.invoiced = false;
+      } else {
+        const over = roundMoney((sale.paidAmount ?? 0) - built.totalGross);
+        if (over > 0.0001) {
+          sale.paidAmount = built.totalGross;
+          await settleCustomerExcess(
+            String(sale.partyId),
+            over,
+            String(sale._id)
+          );
+        }
+        sale.lines = built.lines as typeof sale.lines;
+        sale.totalRevenue = built.totalGross;
+        sale.totalNet = built.totalNet;
+        sale.totalCogs = built.totalCogs;
+        sale.invoiced = built.invoiced;
+        sale.transferNet = 0;
+        sale.transferGross = 0;
       }
-      sale.lines = built.lines as typeof sale.lines;
-      sale.totalRevenue = built.totalGross;
-      sale.totalNet = built.totalNet;
-      sale.totalCogs = built.totalCogs;
-      sale.invoiced = built.invoiced;
       await rememberPartyPrices(
         partyId,
         built.lines.map((l) => ({

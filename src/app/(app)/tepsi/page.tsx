@@ -29,6 +29,7 @@ type Party = {
   type?: string;
   code?: string;
   saleCredit?: number;
+  owned?: boolean;
 };
 type Product = {
   _id: string;
@@ -52,9 +53,20 @@ type Sale = {
   paidAmount?: number;
   invoiced?: boolean;
   isOpening?: boolean;
+  isInternalTransfer?: boolean;
+  transferGross?: number;
+  transferNet?: number;
   note?: string;
   lines?: SaleLine[];
-  partyId?: { _id?: string; name: string; type?: string; code?: string } | string;
+  partyId?:
+    | {
+        _id?: string;
+        name: string;
+        type?: string;
+        code?: string;
+        owned?: boolean;
+      }
+    | string;
   lastPayment?: {
     date: string;
     amount: number;
@@ -66,6 +78,52 @@ type DraftLine = {
   productId: string;
   qty: string;
   unitPrice: string;
+};
+
+type MydataResolvedLine = {
+  lineNumber: number;
+  itemCode: string;
+  description: string;
+  qty: number;
+  unitPrice: number;
+  netValue: number;
+  vatRate: number;
+  productId: string | null;
+  productName: string | null;
+  suggestedProductId: string | null;
+  suggestedProductName: string | null;
+};
+
+type MydataPreview = {
+  invoice: {
+    mark: string;
+    uid: string;
+    issueDate: string;
+    series: string;
+    aa: string;
+    counterpartVat: string;
+    counterpartName: string;
+    totalNet: number;
+    totalVat: number;
+    totalGross: number;
+  };
+  alreadyImported: boolean;
+  existingSaleId: string | null;
+  party: { _id: string; name: string; type?: string; code?: string } | null;
+  lines: MydataResolvedLine[];
+  unmappedCount: number;
+};
+
+type MydataListItem = {
+  mark: string;
+  issueDate: string;
+  series: string;
+  aa: string;
+  counterpartName: string;
+  counterpartVat: string;
+  totalGross: number;
+  lineCount: number;
+  alreadyImported: boolean;
 };
 
 const TYPE_LABEL: Record<string, string> = {
@@ -153,6 +211,17 @@ export default function TepsiPage() {
   const [payBusy, setPayBusy] = useState(false);
   const [partyPrices, setPartyPrices] = useState<Record<string, number>>({});
 
+  const [mydataPreview, setMydataPreview] = useState<MydataPreview | null>(
+    null
+  );
+  const [mydataPartyId, setMydataPartyId] = useState("");
+  const [mydataProductMap, setMydataProductMap] = useState<
+    Record<string, string>
+  >({});
+  const [mydataBusy, setMydataBusy] = useState(false);
+  const [mydataDate, setMydataDate] = useState(todayInputValue());
+  const [mydataList, setMydataList] = useState<MydataListItem[]>([]);
+
   const stores = useMemo(
     () => parties.filter((p) => p.type === "store"),
     [parties]
@@ -169,8 +238,8 @@ export default function TepsiPage() {
     () => [
       ...stores.map((s) => ({
         value: s._id,
-        label: s.name,
-        keywords: `şube ${s.name}`,
+        label: s.owned ? `${s.name} (kendi)` : s.name,
+        keywords: `şube ${s.name} ${s.owned ? "kendi owned" : "franchise"}`,
       })),
       ...wholesales.map((s) => ({
         value: s._id,
@@ -184,6 +253,23 @@ export default function TepsiPage() {
       })),
     ],
     [stores, wholesales, wholesaleTeos]
+  );
+
+  const selectedParty = useMemo(
+    () => parties.find((p) => p._id === partyId) ?? null,
+    [parties, partyId]
+  );
+  const selectedIsOwned =
+    selectedParty?.type === "store" && Boolean(selectedParty.owned);
+
+  const productOptions = useMemo(
+    () =>
+      products.map((p) => ({
+        value: p._id,
+        label: `${p.name} (${p.unit})`,
+        keywords: `${p.name} ${p.unit}`,
+      })),
+    [products]
   );
 
   const draftTotal = useMemo(() => {
@@ -546,15 +632,15 @@ export default function TepsiPage() {
       return;
     }
 
-    const paid = Math.max(0, Number(paidAmount) || 0);
+    const paid = selectedIsOwned ? 0 : Math.max(0, Number(paidAmount) || 0);
     const res = await fetch("/api/sales", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         partyId,
         date: dateInputToIso(date),
-        consumeStock,
-        invoiced,
+        consumeStock: selectedIsOwned ? true : consumeStock,
+        invoiced: selectedIsOwned ? false : invoiced,
         paidAmount: paid,
         paymentDate: paid > 0 ? dateInputToIso(paymentDate) : undefined,
         paymentMethod: paid > 0 ? paymentMethod : undefined,
@@ -564,6 +650,8 @@ export default function TepsiPage() {
     const data = await readJsonBody<{
       error?: string;
       totalRevenue?: number;
+      transferGross?: number;
+      isInternalTransfer?: boolean;
       creditApplied?: number;
       appliedToOtherDebts?: number;
       creditAdded?: number;
@@ -575,23 +663,29 @@ export default function TepsiPage() {
       return;
     }
     setMsgError(false);
-    const extra: string[] = [];
-    if ((data?.creditApplied ?? 0) > 0.0001) {
-      extra.push(`avans düşüldü ${formatEur(data?.creditApplied ?? 0)}`);
-    }
-    if ((data?.appliedToOtherDebts ?? 0) > 0.0001) {
-      extra.push(
-        `${formatEur(data?.appliedToOtherDebts ?? 0)} diğer borca yazıldı`
+    if (data?.isInternalTransfer || selectedIsOwned) {
+      setMsg(
+        `İç transfer kaydedildi — ${payloadLines.length} ürün · ${formatEur(data?.transferGross ?? 0)} (şube maliyeti, ciro değil)`
+      );
+    } else {
+      const extra: string[] = [];
+      if ((data?.creditApplied ?? 0) > 0.0001) {
+        extra.push(`avans düşüldü ${formatEur(data?.creditApplied ?? 0)}`);
+      }
+      if ((data?.appliedToOtherDebts ?? 0) > 0.0001) {
+        extra.push(
+          `${formatEur(data?.appliedToOtherDebts ?? 0)} diğer borca yazıldı`
+        );
+      }
+      if ((data?.creditAdded ?? 0) > 0.0001) {
+        extra.push(
+          `${formatEur(data?.creditAdded ?? 0)} sonraki siparişe avans kaldı`
+        );
+      }
+      setMsg(
+        `Kaydedildi — ${payloadLines.length} ürün · ${invoiced ? "brüt" : "faturasız"} ${formatEur(data?.totalRevenue ?? 0)}${extra.length ? ` · ${extra.join(" · ")}` : ""}`
       );
     }
-    if ((data?.creditAdded ?? 0) > 0.0001) {
-      extra.push(
-        `${formatEur(data?.creditAdded ?? 0)} sonraki siparişe avans kaldı`
-      );
-    }
-    setMsg(
-      `Kaydedildi — ${payloadLines.length} ürün · ${invoiced ? "brüt" : "faturasız"} ${formatEur(data?.totalRevenue ?? 0)}${extra.length ? ` · ${extra.join(" · ")}` : ""}`
-    );
     setPartyPrices((prev) => {
       const next = { ...prev };
       for (const l of payloadLines) {
@@ -666,15 +760,195 @@ export default function TepsiPage() {
     load();
   }
 
+  function applyMydataPreview(preview: MydataPreview) {
+    setMydataPreview(preview);
+    setMydataPartyId(preview.party?._id ?? "");
+    const init: Record<string, string> = {};
+    for (const line of preview.lines) {
+      const code = line.itemCode || `line-${line.lineNumber}`;
+      init[code] =
+        line.productId || line.suggestedProductId || init[code] || "";
+    }
+    setMydataProductMap(init);
+    if (preview.alreadyImported) {
+      setMsgError(true);
+      setMsg(
+        `Bu fatura zaten aktarılmış (${preview.invoice.series} ${preview.invoice.aa})`
+      );
+    }
+  }
+
+  async function listMydataInvoices() {
+    setMydataBusy(true);
+    setMsg("");
+    setMsgError(false);
+    setMydataPreview(null);
+    try {
+      const res = await fetch(
+        `/api/mydata/invoices?date=${encodeURIComponent(mydataDate)}`
+      );
+      const data = await readJsonBody<{
+        items?: MydataListItem[];
+        count?: number;
+      }>(res);
+      if (!res.ok) {
+        setMsgError(true);
+        setMsg(jsonErrorMessage(data, "Liste alınamadı"));
+        setMydataList([]);
+        return;
+      }
+      const items = Array.isArray(data?.items) ? data.items : [];
+      setMydataList(items);
+      if (!items.length) {
+        setMsgError(true);
+        setMsg("Bu tarihte iletilmiş fatura yok");
+      }
+    } catch (e) {
+      setMsgError(true);
+      setMsg(e instanceof Error ? e.message : "Liste alınamadı");
+    } finally {
+      setMydataBusy(false);
+    }
+  }
+
+  async function openMydataInvoice(item: MydataListItem) {
+    setMydataBusy(true);
+    setMsg("");
+    setMsgError(false);
+    try {
+      const qs = new URLSearchParams({
+        mark: item.mark,
+        date: item.issueDate || mydataDate,
+      });
+      const res = await fetch(`/api/mydata/last-invoice?${qs}`);
+      const data = await readJsonBody(res);
+      if (!res.ok) {
+        setMsgError(true);
+        setMsg(jsonErrorMessage(data, "Fatura açılamadı"));
+        return;
+      }
+      applyMydataPreview(data as MydataPreview);
+    } catch (e) {
+      setMsgError(true);
+      setMsg(e instanceof Error ? e.message : "Fatura açılamadı");
+    } finally {
+      setMydataBusy(false);
+    }
+  }
+
+  async function fetchLastMydataInvoice() {
+    setMydataBusy(true);
+    setMsg("");
+    setMsgError(false);
+    try {
+      const res = await fetch("/api/mydata/last-invoice");
+      const data = await readJsonBody(res);
+      if (!res.ok) {
+        setMsgError(true);
+        setMsg(jsonErrorMessage(data, "Fatura çekilemedi"));
+        setMydataPreview(null);
+        return;
+      }
+      applyMydataPreview(data as MydataPreview);
+    } catch (e) {
+      setMsgError(true);
+      setMsg(e instanceof Error ? e.message : "Fatura çekilemedi");
+    } finally {
+      setMydataBusy(false);
+    }
+  }
+
+  async function importMydataInvoice() {
+    if (!mydataPreview) return;
+    if (mydataPreview.alreadyImported) {
+      setMsgError(true);
+      setMsg("Bu fatura zaten aktarılmış");
+      return;
+    }
+    if (!mydataPartyId) {
+      setMsgError(true);
+      setMsg("Cari seçin (AFM eşleşmedi)");
+      return;
+    }
+    const productMaps: {
+      itemCode: string;
+      productId: string;
+      description?: string;
+    }[] = [];
+    for (const line of mydataPreview.lines) {
+      const code = line.itemCode || `line-${line.lineNumber}`;
+      const productId = mydataProductMap[code] || line.productId || "";
+      if (!productId) {
+        setMsgError(true);
+        setMsg(`Ürün eşle: ${line.description || code}`);
+        return;
+      }
+      if (line.itemCode) {
+        productMaps.push({
+          itemCode: line.itemCode,
+          productId,
+          description: line.description,
+        });
+      }
+    }
+
+    setMydataBusy(true);
+    setMsg("");
+    setMsgError(false);
+    try {
+      const res = await fetch("/api/mydata/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mark: mydataPreview.invoice.mark,
+          issueDate: mydataPreview.invoice.issueDate,
+          partyId: mydataPartyId,
+          productMaps,
+          savePartyAfm: true,
+        }),
+      });
+      const data = await readJsonBody(res);
+      if (!res.ok) {
+        setMsgError(true);
+        setMsg(jsonErrorMessage(data, "Aktarım başarısız"));
+        return;
+      }
+      setMsg(
+        `Aktarıldı · ${mydataPreview.invoice.series} ${mydataPreview.invoice.aa} · ${formatEur(mydataPreview.invoice.totalGross)}`
+      );
+      setMydataPreview(null);
+      setMydataProductMap({});
+      setMydataPartyId("");
+      setMydataList((prev) =>
+        prev.map((x) =>
+          x.mark === mydataPreview.invoice.mark
+            ? { ...x, alreadyImported: true }
+            : x
+        )
+      );
+      load();
+    } catch (e) {
+      setMsgError(true);
+      setMsg(e instanceof Error ? e.message : "Aktarım başarısız");
+    } finally {
+      setMydataBusy(false);
+    }
+  }
+
   return (
     <div>
       <PageHeader
         title="Günlük satışlar"
         description="Şube / toptan satış. Müşteriye özel son fiyat hatırlanır. Faturalıysa birim net + KDV (brüt); faturasızda KDV eklenmez."
         actions={
-          <Link href="/tepsi/aylik" className={btnGhost}>
-            Aylık ürün özeti →
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/tepsi/sube" className={btnGhost}>
+              Kendi şube ciro →
+            </Link>
+            <Link href="/tepsi/aylik" className={btnGhost}>
+              Aylık ürün özeti →
+            </Link>
+          </div>
         }
       />
       {msg ? (
@@ -687,12 +961,236 @@ export default function TepsiPage() {
 
       <Panel className="mb-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="rounded-md bg-[#1a4f7a] px-3 py-1.5 text-sm font-semibold text-white">
+            Epsilon / myDATA
+          </h3>
+          <div className="flex flex-wrap gap-2">
+            {mydataPreview ? (
+              <button
+                type="button"
+                className={btnGhost}
+                disabled={mydataBusy}
+                onClick={() => {
+                  setMydataPreview(null);
+                  setMydataProductMap({});
+                  setMydataPartyId("");
+                }}
+              >
+                Listeye dön
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={btnGhost}
+              disabled={mydataBusy}
+              onClick={fetchLastMydataInvoice}
+            >
+              Son fatura
+            </button>
+            <button
+              type="button"
+              className={btnPrimary}
+              disabled={mydataBusy}
+              onClick={listMydataInvoices}
+            >
+              {mydataBusy ? "Çekiliyor…" : "Günü listele"}
+            </button>
+          </div>
+        </div>
+
+        <div className="mb-3 grid max-w-xs gap-2">
+          <Field label="Fatura tarihi">
+            <input
+              className={inputClass}
+              type="date"
+              value={mydataDate}
+              onChange={(e) => setMydataDate(e.target.value)}
+            />
+          </Field>
+        </div>
+
+        {mydataPreview ? (
+          <div className="space-y-3">
+            <div className="grid gap-2 text-sm md:grid-cols-2">
+              <p>
+                <span className="text-(--muted)">Fatura · </span>
+                {mydataPreview.invoice.series} {mydataPreview.invoice.aa}
+                <span className="text-(--muted)">
+                  {" "}
+                  · {mydataPreview.invoice.issueDate}
+                </span>
+              </p>
+              <p>
+                <span className="text-(--muted)">Müşteri · </span>
+                {mydataPreview.invoice.counterpartName}
+                {mydataPreview.invoice.counterpartVat
+                  ? ` · AFM ${mydataPreview.invoice.counterpartVat}`
+                  : ""}
+              </p>
+              <p>
+                <span className="text-(--muted)">Toplam · </span>
+                {formatEur(mydataPreview.invoice.totalGross)}{" "}
+                <span className="text-(--muted)">
+                  (net {formatEur(mydataPreview.invoice.totalNet)} + KDV{" "}
+                  {formatEur(mydataPreview.invoice.totalVat)})
+                </span>
+              </p>
+              <p className="truncate text-(--muted)">
+                MARK {mydataPreview.invoice.mark}
+              </p>
+            </div>
+
+            <Field label="Cari (şube / toptan)">
+              <SearchableSelect
+                required
+                placeholder={
+                  mydataPreview.party
+                    ? "AFM eşleşti — değiştirilebilir"
+                    : "AFM yok — cari seç"
+                }
+                value={mydataPartyId}
+                onChange={setMydataPartyId}
+                options={partyOptions}
+              />
+            </Field>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-160 text-left text-sm">
+                <thead>
+                  <tr className="border-b border-(--line) text-(--muted)">
+                    <th className="py-1 pr-2 font-medium">Epsilon</th>
+                    <th className="py-1 pr-2 font-medium">Miktar</th>
+                    <th className="py-1 pr-2 font-medium">Net</th>
+                    <th className="py-1 font-medium">Ürün eşlemesi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mydataPreview.lines.map((line) => {
+                    const code = line.itemCode || `line-${line.lineNumber}`;
+                    return (
+                      <tr
+                        key={`${code}-${line.lineNumber}`}
+                        className="border-b border-(--line)/60 align-top"
+                      >
+                        <td className="py-2 pr-2">
+                          <div className="font-medium">{line.description}</div>
+                          <div className="text-xs text-(--muted)">
+                            {line.itemCode || "—"} ·{" "}
+                            {formatEur(line.unitPrice)}/birim
+                          </div>
+                        </td>
+                        <td className="py-2 pr-2 whitespace-nowrap">
+                          {line.qty}
+                        </td>
+                        <td className="py-2 pr-2 whitespace-nowrap">
+                          {formatEur(line.netValue)}
+                        </td>
+                        <td className="py-2">
+                          <SearchableSelect
+                            placeholder="Ürün seç"
+                            value={mydataProductMap[code] || ""}
+                            onChange={(id) =>
+                              setMydataProductMap((prev) => ({
+                                ...prev,
+                                [code]: id,
+                              }))
+                            }
+                            options={productOptions}
+                          />
+                          {!line.productId && line.suggestedProductName ? (
+                            <p className="mt-1 text-xs text-(--muted)">
+                              öneri: {line.suggestedProductName}
+                            </p>
+                          ) : null}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className={btnPrimary}
+                disabled={
+                  mydataBusy || mydataPreview.alreadyImported || !mydataPartyId
+                }
+                onClick={importMydataInvoice}
+              >
+                {mydataBusy ? "Aktarılıyor…" : "Tepsiye aktar"}
+              </button>
+              {mydataPreview.alreadyImported ? (
+                <span className="text-sm text-red-700">
+                  Bu MARK daha önce aktarılmış
+                </span>
+              ) : null}
+            </div>
+          </div>
+        ) : mydataList.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-140 text-left text-sm">
+              <thead>
+                <tr className="border-b border-(--line) text-(--muted)">
+                  <th className="py-1 pr-2 font-medium">No</th>
+                  <th className="py-1 pr-2 font-medium">Müşteri</th>
+                  <th className="py-1 pr-2 font-medium">Tutar</th>
+                  <th className="py-1 font-medium" />
+                </tr>
+              </thead>
+              <tbody>
+                {mydataList.map((item) => (
+                  <tr
+                    key={item.mark}
+                    className="border-b border-(--line)/60"
+                  >
+                    <td className="py-2 pr-2 whitespace-nowrap">
+                      {item.series} {item.aa}
+                      <div className="text-xs text-(--muted)">
+                        {item.issueDate}
+                        {item.alreadyImported ? " · aktarıldı" : ""}
+                      </div>
+                    </td>
+                    <td className="py-2 pr-2">
+                      {item.counterpartName || "—"}
+                    </td>
+                    <td className="py-2 pr-2 whitespace-nowrap">
+                      {formatEur(item.totalGross)}
+                    </td>
+                    <td className="py-2 text-right">
+                      <button
+                        type="button"
+                        className={btnGhost}
+                        disabled={mydataBusy}
+                        onClick={() => openMydataInvoice(item)}
+                      >
+                        Aç
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-(--muted)">
+            Tarih seç → <strong>Günü listele</strong> (o günün tüm
+            faturaları). Veya doğrudan <strong>Son fatura</strong>.
+          </p>
+        )}
+      </Panel>
+
+      <Panel className="mb-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
             {editingOpeningId
               ? "Açılış alacağı düzenle"
               : editingId
                 ? "Satış düzenle"
-                : "Yeni sevkiyat"}
+                : selectedIsOwned
+                  ? "İç transfer (kendi şube)"
+                  : "Yeni sevkiyat"}
           </h3>
           {editingId || editingOpeningId ? (
             <button type="button" className={btnGhost} onClick={resetForm}>
@@ -930,16 +1428,27 @@ export default function TepsiPage() {
             ) : null}
           </div>
 
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={!invoiced}
-              onChange={(e) => setInvoiced(!e.target.checked)}
-            />
-            Faturasız — KDV ekleme
-          </label>
+          {selectedIsOwned ? (
+            <p className="text-sm text-(--muted)">
+              Kendi şube: iç transfer (özel fiyat) · stok düşer · şirket cirosu /
+              alacak yazılmaz. Dükkân cirosu{" "}
+              <Link href="/tepsi/sube" className="underline">
+                Kendi şube
+              </Link>{" "}
+              sayfasından.
+            </p>
+          ) : (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!invoiced}
+                onChange={(e) => setInvoiced(!e.target.checked)}
+              />
+              Faturasız — KDV ekleme
+            </label>
+          )}
 
-          {!editingId ? (
+          {!editingId && !selectedIsOwned ? (
             <>
               <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
                 <Field label="Tahsilat (şimdi)">
@@ -1123,9 +1632,16 @@ export default function TepsiPage() {
           <tbody>
             {sales.map((s) => {
               const t = salePartyType(s);
-              const tag = t ? TYPE_LABEL[t] : null;
+              const tag = s.isInternalTransfer
+                ? "İç transfer"
+                : t
+                  ? TYPE_LABEL[t]
+                  : null;
               const paid = roundMoney(s.paidAmount ?? 0);
-              const remaining = roundMoney(s.totalRevenue - paid);
+              const displayTotal = s.isInternalTransfer
+                ? roundMoney(s.transferGross ?? s.totalRevenue ?? 0)
+                : roundMoney(s.totalRevenue);
+              const remaining = roundMoney(displayTotal - paid);
               const method = s.lastPayment?.method;
               const lineLabel = s.isOpening
                 ? "Açılış alacağı"
@@ -1146,13 +1662,15 @@ export default function TepsiPage() {
                     ) : null}
                   </td>
                   <td className="py-2 text-(--muted)">{lineLabel}</td>
-                  <td className="py-2">{formatEur(s.totalRevenue)}</td>
+                  <td className="py-2">{formatEur(displayTotal)}</td>
                   <td className="py-2 text-(--muted)">
                     {s.isOpening
                       ? "Açılış"
-                      : saleIsInvoiced(s)
-                        ? "Faturalı"
-                        : "Faturasız"}
+                      : s.isInternalTransfer
+                        ? "İç transfer"
+                        : saleIsInvoiced(s)
+                          ? "Faturalı"
+                          : "Faturasız"}
                   </td>
                   <td className="py-2">{formatEur(paid)}</td>
                   <td className="py-2">{formatEur(remaining)}</td>

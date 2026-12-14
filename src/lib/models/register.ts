@@ -13,3 +13,6 @@ import "./Sale";
 import "./Payment";
 import "./RecurringExpense";
 import "./ActivityEvent";
+import "./MydataProductMap";
+import "./MydataMaterialMap";
+import "./BranchCiro";

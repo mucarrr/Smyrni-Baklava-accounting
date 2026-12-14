@@ -12,6 +12,8 @@ const schema = z.object({
   customerCode: z.string().optional(),
   notes: z.string().optional(),
   salaryAmount: z.number().min(0).optional(),
+  /** Sadece type=store için anlamlı */
+  owned: z.boolean().optional(),
 });
 
 export async function GET(req: Request) {
@@ -67,6 +69,7 @@ export async function POST(req: Request) {
     customerCode: data.customerCode ?? "",
     notes: data.notes ?? "",
     salaryAmount: data.type === "staff" ? (data.salaryAmount ?? 0) : 0,
+    owned: data.type === "store" ? Boolean(data.owned) : false,
   });
   return NextResponse.json(item, { status: 201 });
 }

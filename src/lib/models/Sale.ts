@@ -35,14 +35,33 @@ const SaleSchema = new Schema(
      * Açılış alacağı: ciro/kar-zarara girmez, müşteri borcu + tahsilat için kullanılır
      */
     isOpening: { type: Boolean, default: false, index: true },
-    /** Tahsilat — ciro toplamı üzerinden */
+    /**
+     * Kendi şubeye iç sevkiyat (özel fiyat).
+     * totalRevenue/transferGross = şube borcu; dükkân cirosu girdikçe paidAmount düşer.
+     */
+    isInternalTransfer: { type: Boolean, default: false, index: true },
+    /** İç transfer özel fiyat net (şube maliyeti) */
+    transferNet: { type: Number, default: 0 },
+    /** İç transfer özel fiyat brüt */
+    transferGross: { type: Number, default: 0 },
+    /** Tahsilat — ciro / transfer toplamı üzerinden */
     paidAmount: { type: Number, default: 0 },
     note: { type: String, default: "" },
+    /** myDATA MARK — aynı fatura iki kez girmesin */
+    mydataMark: { type: String, default: "" },
+    mydataUid: { type: String, default: "" },
   },
   { timestamps: true }
 );
 
 SaleSchema.index({ partyId: 1, date: -1 });
+SaleSchema.index(
+  { mydataMark: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { mydataMark: { $type: "string", $gt: "" } },
+  }
+);
 
 if (process.env.NODE_ENV === "development" && models.Sale) {
   delete models.Sale;
