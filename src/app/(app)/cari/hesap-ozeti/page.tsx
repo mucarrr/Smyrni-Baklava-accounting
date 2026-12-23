@@ -42,6 +42,7 @@ const PARTY_KIND: Record<string, string> = {
   wholesale_teo: "toptan teo",
   person: "şahıs",
   supplier: "tedarikçi",
+  staff: "personel",
 };
 
 type Scope =
@@ -51,6 +52,8 @@ type Scope =
   | "wholesale_teo"
   | "person"
   | "supplier"
+  | "staff"
+  | "expense"
   | "one";
 
 type StatementSale = {
@@ -84,7 +87,7 @@ type DayRow = {
 };
 
 type Statement = {
-  mode?: "customer" | "supplier";
+  mode?: "customer" | "supplier" | "staff" | "expense";
   party: {
     id: string;
     name: string;
@@ -105,14 +108,33 @@ type Statement = {
   daily: DayRow[];
 };
 
-function isSupplierMode(st: Statement | BulkResult) {
+function isPayableMode(st: Statement | BulkResult) {
   if ("statements" in st) {
+    if (st.scope === "all") return false;
     return (
       st.scope === "supplier" ||
-      st.statements[0]?.mode === "supplier"
+      st.scope === "staff" ||
+      st.scope === "expense" ||
+      st.statements[0]?.mode === "supplier" ||
+      st.statements[0]?.mode === "staff" ||
+      st.statements[0]?.mode === "expense"
     );
   }
-  return st.mode === "supplier";
+  return st.mode === "supplier" || st.mode === "staff" || st.mode === "expense";
+}
+
+function isStaffMode(st: Statement | BulkResult) {
+  if ("statements" in st) {
+    return st.scope === "staff" || st.statements[0]?.mode === "staff";
+  }
+  return st.mode === "staff";
+}
+
+function isExpenseMode(st: Statement | BulkResult) {
+  if ("statements" in st) {
+    return st.scope === "expense" || st.statements[0]?.mode === "expense";
+  }
+  return st.mode === "expense";
 }
 
 type BulkResult = {
@@ -155,10 +177,26 @@ function appendSaleDetails(
 }
 
 function buildShareText(result: BulkResult): string {
-  const supplier = isSupplierMode(result);
-  const turnoverLabel = supplier ? "Alım (brüt)" : "Ciro (brüt)";
-  const paidLabel = supplier ? "Ödeme" : "Tahsilat";
-  const partyLabel = supplier ? "Tedarikçi" : "Müşteri";
+  const mixed = result.scope === "all";
+  const supplier = isPayableMode(result);
+  const staff = isStaffMode(result) || isExpenseMode(result);
+  const turnoverLabel = mixed
+    ? "Hareket (brüt)"
+    : staff
+      ? "Gider (brüt)"
+      : supplier
+        ? "Alım (brüt)"
+        : "Ciro (brüt)";
+  const paidLabel = mixed ? "Tahsilat / ödeme" : supplier ? "Ödeme" : "Tahsilat";
+  const partyLabel = mixed
+    ? "Cari"
+    : isExpenseMode(result)
+      ? "Gider"
+      : staff
+        ? "Personel"
+        : supplier
+          ? "Tedarikçi"
+          : "Müşteri";
   const openingExtra = supplier ? "Açılış borcu (dönem)" : "Açılış alacağı (dönem)";
 
   const lines: string[] = [
@@ -204,15 +242,23 @@ function buildShareText(result: BulkResult): string {
     for (const st of result.statements) {
       if (!st.sales.length) continue;
       lines.push("", `*— ${st.party.name} —*`);
-      appendSaleDetails(lines, st.sales, st.mode === "supplier");
+      appendSaleDetails(
+        lines,
+        st.sales,
+        st.mode === "supplier" || st.mode === "staff" || st.mode === "expense"
+      );
     }
   } else if (result.statements[0]) {
     const data = result.statements[0];
-    const sup = data.mode === "supplier";
+    const sup =
+      data.mode === "supplier" ||
+      data.mode === "staff" ||
+      data.mode === "expense";
+    const staffOne = data.mode === "staff" || data.mode === "expense";
     lines.push(
       `${data.party.name} (${data.party.typeLabel})`,
       `Açılış: ${formatEur(data.openingBalance)}`,
-      `${sup ? "Alım (brüt)" : "Ciro (brüt)"}: ${formatEur(data.periodCiroTotal ?? data.periodSalesTotal)}`,
+      `${staffOne ? "Gider (brüt)" : sup ? "Alım (brüt)" : "Ciro (brüt)"}: ${formatEur(data.periodCiroTotal ?? data.periodSalesTotal)}`,
       ...(data.periodOpeningSalesTotal > 0.0001
         ? [
             `${sup ? "Açılış borcu (dönem)" : "Açılış alacağı (dönem)"}: ${formatEur(data.periodOpeningSalesTotal)}`,
@@ -250,8 +296,12 @@ function buildShareText(result: BulkResult): string {
 
 export default function HesapOzetiPage() {
   const [parties, setParties] = useState<Party[]>([]);
+  const [expenseCats, setExpenseCats] = useState<
+    { category: string; count: number; firstDate: string }[]
+  >([]);
   const [scope, setScope] = useState<Scope>("all");
   const [partyId, setPartyId] = useState("");
+  const [expenseCategory, setExpenseCategory] = useState("");
   const [from, setFrom] = useState(() => monthBounds(currentMonthInput()).from);
   const [to, setTo] = useState(() => todayInputValue());
   const [data, setData] = useState<BulkResult | null>(null);
@@ -269,22 +319,35 @@ export default function HesapOzetiPage() {
   );
 
   const partyOptions = useMemo(
-    () =>
-      parties.map((p) => ({
+    () => [
+      ...parties.map((p) => ({
         value: p._id,
         label: p.name,
         keywords: [PARTY_KIND[p.type ?? ""] ?? "", p.code, p.customerCode]
           .filter(Boolean)
           .join(" "),
       })),
-    [parties]
+      ...expenseCats.map((c) => ({
+        value: `gider:${c.category}`,
+        label: `${c.category} · gider`,
+        keywords: `${c.category} gider`,
+      })),
+    ],
+    [parties, expenseCats]
   );
 
   useEffect(() => {
-    fetch("/api/parties?type=store,wholesale,wholesale_teo,person,supplier")
+    fetch("/api/parties")
       .then((r) => readJsonBody(r))
       .then((list) => {
         if (Array.isArray(list)) setParties(list);
+      });
+    fetch("/api/expenses/categories")
+      .then((r) =>
+        readJsonBody<{ category: string; count: number; firstDate: string }[]>(r)
+      )
+      .then((list) => {
+        if (Array.isArray(list)) setExpenseCats(list);
       });
   }, []);
 
@@ -299,6 +362,9 @@ export default function HesapOzetiPage() {
     setData(null);
     const qs = new URLSearchParams({ from, to, scope });
     if (scope === "one") qs.set("partyId", partyId);
+    if (scope === "expense" && expenseCategory) {
+      qs.set("category", expenseCategory);
+    }
     const res = await fetch(`/api/parties/statements?${qs}`);
     const json = await readJsonBody<BulkResult>(res);
     setLoading(false);
@@ -368,7 +434,7 @@ export default function HesapOzetiPage() {
       <div className="print:hidden">
         <PageHeader
           title="Hesap özeti"
-          description="Müşteri (satış/tahsilat) veya tedarikçi (alım/ödeme) dönem bakiyesi."
+          description="Cari ve sabit gider özeti. Kira / elektrik yazınca o kalemin tüm ödemeleri görünür."
           actions={
             <div className="flex flex-wrap gap-2">
               <Link href="/alacaklar" className={btnGhost}>
@@ -406,28 +472,51 @@ export default function HesapOzetiPage() {
                   const next = e.target.value as Scope;
                   setScope(next);
                   if (next !== "one") setPartyId("");
+                  if (next !== "expense") setExpenseCategory("");
                   setData(null);
                 }}
               >
-                <option value="all">Tümü (müşteri)</option>
+                <option value="all">Tümü (tüm cariler)</option>
                 <option value="store">Şube</option>
                 <option value="wholesale">Toptan</option>
                 <option value="wholesale_teo">Toptan TEO</option>
                 <option value="person">Şahıs</option>
                 <option value="supplier">Tedarikçiler</option>
+                <option value="staff">Personel</option>
+                <option value="expense">Sabit gider</option>
                 <option value="one">Tek cari</option>
               </select>
             </Field>
-            <Field label="Cari">
+            <Field label="Cari / gider">
               <SearchableSelect
-                value={partyId}
+                value={
+                  expenseCategory ? `gider:${expenseCategory}` : partyId
+                }
                 onChange={(id) => {
-                  setPartyId(id);
                   setData(null);
-                  if (id) setScope("one");
+                  if (!id) {
+                    setExpenseCategory("");
+                    setPartyId("");
+                    return;
+                  }
+                  if (id.startsWith("gider:")) {
+                    const cat = id.slice("gider:".length);
+                    setExpenseCategory(cat);
+                    setPartyId("");
+                    setScope("expense");
+                    const first = expenseCats.find(
+                      (c) => c.category === cat
+                    )?.firstDate;
+                    if (first) setFrom(first);
+                    setTo(todayInputValue());
+                    return;
+                  }
+                  setExpenseCategory("");
+                  setPartyId(id);
+                  setScope("one");
                 }}
                 options={partyOptions}
-                placeholder="Harf yaz, cari süzülür"
+                placeholder="Harf yaz — cari veya kira / elektrik"
               />
             </Field>
             <Field label="AFM">
@@ -529,7 +618,15 @@ export default function HesapOzetiPage() {
             <p className="text-sm text-(--muted)">
               {formatDateTr(data.from)} – {formatDateTr(data.to)} ·{" "}
               {data.statements.length}{" "}
-              {isSupplierMode(data) ? "tedarikçi" : "müşteri"}
+              {data.scope === "all"
+                ? "cari"
+                : isExpenseMode(data)
+                  ? "gider"
+                  : isStaffMode(data)
+                    ? "personel"
+                    : isPayableMode(data)
+                      ? "tedarikçi"
+                      : "müşteri"}
             </p>
           </div>
 
@@ -542,16 +639,24 @@ export default function HesapOzetiPage() {
               />
               <SummaryCard
                 label={
-                  isSupplierMode(data)
-                    ? "Toplam alım (brüt)"
-                    : "Toplam ciro (brüt)"
+                  data.scope === "all"
+                    ? "Toplam hareket (brüt)"
+                    : isStaffMode(data) || isExpenseMode(data)
+                      ? "Toplam gider (brüt)"
+                      : isPayableMode(data)
+                        ? "Toplam alım (brüt)"
+                        : "Toplam ciro (brüt)"
                 }
                 value={totals.sales}
                 tone="green"
               />
               <SummaryCard
                 label={
-                  isSupplierMode(data) ? "Toplam ödeme" : "Toplam tahsilat"
+                  data.scope === "all"
+                    ? "Toplam tahsilat / ödeme"
+                    : isPayableMode(data)
+                      ? "Toplam ödeme"
+                      : "Toplam tahsilat"
                 }
                 value={totals.paid}
                 tone="blue"
@@ -566,11 +671,11 @@ export default function HesapOzetiPage() {
           ) : null}
           {totals && totals.openingSales > 0.0001 ? (
             <p className="text-sm text-(--muted)">
-              {isSupplierMode(data)
-                ? "Dönem açılış borcu (alıma dahil değil): "
+              {data.scope === "all" || isPayableMode(data)
+                ? "Dönem açılış borcu / alacağı (harekete dahil değil): "
                 : "Dönem açılış alacağı (ciroya dahil değil): "}
               {formatEur(totals.openingSales)}
-              {isSupplierMode(data)
+              {data.scope === "all" || isPayableMode(data)
                 ? ""
                 : " — kar/zarar ile aynı ciro tanımı."}
             </p>
@@ -580,7 +685,15 @@ export default function HesapOzetiPage() {
             <Panel className="overflow-x-auto print:border print:p-2">
               <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-2 text-sm font-semibold text-white">
                 Aylık özet —{" "}
-                {isSupplierMode(data) ? "tedarikçi listesi" : "müşteri listesi"}
+                {data.scope === "all"
+                  ? "cari listesi"
+                  : isExpenseMode(data)
+                    ? "gider listesi"
+                    : isStaffMode(data)
+                      ? "personel listesi"
+                      : isPayableMode(data)
+                        ? "tedarikçi listesi"
+                        : "müşteri listesi"}
               </h3>
               <p className="mb-3 text-xs text-(--muted)">
                 Dönem: {formatDateTr(data.from)} – {formatDateTr(data.to)}
@@ -589,15 +702,33 @@ export default function HesapOzetiPage() {
                 <thead className="bg-[#e7f0f8] text-[#163a66]">
                   <tr>
                     <th className="px-2 py-1.5 font-medium">
-                      {isSupplierMode(data) ? "Tedarikçi" : "Müşteri"}
+                      {data.scope === "all"
+                        ? "Cari"
+                        : isExpenseMode(data)
+                          ? "Gider"
+                          : isStaffMode(data)
+                            ? "Personel"
+                            : isPayableMode(data)
+                              ? "Tedarikçi"
+                              : "Müşteri"}
                     </th>
                     <th className="px-2 py-1.5 font-medium">Tip</th>
                     <th className="px-2 py-1.5 text-right font-medium">Açılış</th>
                     <th className="px-2 py-1.5 text-right font-medium">
-                      {isSupplierMode(data) ? "Alım (brüt)" : "Ciro (brüt)"}
+                      {data.scope === "all"
+                        ? "Hareket (brüt)"
+                        : isStaffMode(data) || isExpenseMode(data)
+                          ? "Gider (brüt)"
+                          : isPayableMode(data)
+                            ? "Alım (brüt)"
+                            : "Ciro (brüt)"}
                     </th>
                     <th className="px-2 py-1.5 text-right font-medium">
-                      {isSupplierMode(data) ? "Ödeme" : "Tahsilat"}
+                      {data.scope === "all"
+                        ? "Tahsilat / ödeme"
+                        : isPayableMode(data)
+                          ? "Ödeme"
+                          : "Tahsilat"}
                     </th>
                     <th className="px-2 py-1.5 text-right font-medium">
                       Kalan borç
@@ -662,8 +793,7 @@ export default function HesapOzetiPage() {
           ) : (
             <Panel>
               <p className="text-sm text-(--muted)">
-                Bu kapsamda aktif{" "}
-                {isSupplierMode(data) ? "tedarikçi" : "müşteri"} yok.
+                Bu kapsamda aktif cari yok.
               </p>
             </Panel>
           )}
@@ -677,7 +807,13 @@ export default function HesapOzetiPage() {
                   : "space-y-4"
               }
             >
-              <StatementBlock statement={st} showTitle={data.statements.length > 1 || scope !== "one"} />
+              <StatementBlock
+                statement={st}
+                showTitle={
+                  data.statements.length > 1 ||
+                  (scope !== "one" && !(scope === "expense" && expenseCategory))
+                }
+              />
             </div>
           ))}
         </div>
@@ -693,7 +829,9 @@ function StatementBlock({
   statement: Statement;
   showTitle: boolean;
 }) {
-  const supplier = data.mode === "supplier";
+  const supplier =
+    data.mode === "supplier" || data.mode === "staff" || data.mode === "expense";
+  const staff = data.mode === "staff" || data.mode === "expense";
   return (
     <>
       {showTitle ? (
@@ -717,7 +855,13 @@ function StatementBlock({
           tone="gold"
         />
         <SummaryCard
-          label={supplier ? "Dönem alım (brüt)" : "Dönem ciro (brüt)"}
+          label={
+            staff
+              ? "Dönem gider (brüt)"
+              : supplier
+                ? "Dönem alım (brüt)"
+                : "Dönem ciro (brüt)"
+          }
           value={data.periodCiroTotal ?? data.periodSalesTotal}
           tone="green"
         />
@@ -751,10 +895,14 @@ function StatementBlock({
             <tr>
               <th className="pb-2">Tarih</th>
               <th className="pb-2">
-                {supplier ? "Alınan malzemeler" : "Satılan ürünler"}
+                {staff
+                  ? "Gider"
+                  : supplier
+                    ? "Alınan malzemeler"
+                    : "Satılan ürünler"}
               </th>
               <th className="pb-2">
-                {supplier ? "Alım (brüt)" : "Satış (brüt)"}
+                {staff ? "Gider (brüt)" : supplier ? "Alım (brüt)" : "Satış (brüt)"}
               </th>
               <th className="pb-2">{supplier ? "Ödeme" : "Tahsilat"}</th>
             </tr>

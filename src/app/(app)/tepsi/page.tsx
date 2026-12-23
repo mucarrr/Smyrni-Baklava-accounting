@@ -205,6 +205,8 @@ export default function TepsiPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const [paySaleId, setPaySaleId] = useState("");
+  const [payPartyId, setPayPartyId] = useState("");
+  const [tahsilatParties, setTahsilatParties] = useState<Party[]>([]);
   const [payDate, setPayDate] = useState(todayInputValue());
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState("cash");
@@ -307,9 +309,21 @@ export default function TepsiPage() {
     [sales]
   );
 
+  const openPartyIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const s of openSales) {
+      const id =
+        s.partyId && typeof s.partyId === "object"
+          ? String((s.partyId as { _id?: string })._id ?? "")
+          : String(s.partyId ?? "");
+      if (id) ids.add(id);
+    }
+    return ids;
+  }, [openSales]);
+
   const openSaleOptions = useMemo(
-    () =>
-      openSales.map((s) => {
+    () => [
+      ...openSales.map((s) => {
         const name = salePartyName(s);
         const afm =
           s.partyId && typeof s.partyId === "object"
@@ -323,7 +337,15 @@ export default function TepsiPage() {
             .join(" "),
         };
       }),
-    [openSales]
+      ...tahsilatParties
+        .filter((p) => !openPartyIds.has(p._id))
+        .map((p) => ({
+          value: `avans:${p._id}`,
+          label: `${p.name} · avans (açık alacak yok)`,
+          keywords: `${p.name} avans ${p.code || ""} ortak`,
+        })),
+    ],
+    [openSales, tahsilatParties, openPartyIds]
   );
 
   const selectedPay = useMemo(
@@ -341,14 +363,18 @@ export default function TepsiPage() {
   }, [selectedPay, parties]);
 
   async function load() {
-    const [partiesRes, productsRes, salesRes] = await Promise.all([
+    const [partiesRes, tahsilatRes, productsRes, salesRes] = await Promise.all([
       fetch("/api/parties?type=store,wholesale,wholesale_teo").then((r) =>
+        readJsonBody(r)
+      ),
+      fetch("/api/parties?type=store,wholesale,wholesale_teo,person").then((r) =>
         readJsonBody(r)
       ),
       fetch("/api/products").then((r) => readJsonBody(r)),
       fetch("/api/sales").then((r) => readJsonBody(r)),
     ]);
     setParties(Array.isArray(partiesRes) ? partiesRes : []);
+    setTahsilatParties(Array.isArray(tahsilatRes) ? tahsilatRes : []);
     const prodData = (productsRes ?? {}) as { products?: Product[] };
     setProducts(prodData.products ?? []);
     setSales(Array.isArray(salesRes) ? salesRes : []);
@@ -699,15 +725,59 @@ export default function TepsiPage() {
 
   async function submitPayment(e: React.FormEvent) {
     e.preventDefault();
-    if (!paySaleId || !selectedPay) {
-      setMsgError(true);
-      setMsg("Tahsilat için satış seç");
-      return;
-    }
     const amount = Number(payAmount);
     if (!(amount > 0)) {
       setMsgError(true);
       setMsg("Tahsilat tutarı zorunlu");
+      return;
+    }
+
+    if (payPartyId) {
+      setPayBusy(true);
+      const res = await fetch("/api/receivables/advance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          partyId: payPartyId,
+          amount,
+          date: dateInputToIso(payDate),
+          method: payMethod,
+        }),
+      });
+      const data = await readJsonBody<{
+        error?: string;
+        appliedToDebts?: number;
+        creditAdded?: number;
+      }>(res);
+      setPayBusy(false);
+      if (!res.ok) {
+        setMsgError(true);
+        setMsg(jsonErrorMessage(data, "Avans kaydedilemedi"));
+        return;
+      }
+      setMsgError(false);
+      const payExtra: string[] = [];
+      if ((data?.appliedToDebts ?? 0) > 0.0001) {
+        payExtra.push(`${formatEur(data?.appliedToDebts ?? 0)} borca yazıldı`);
+      }
+      if ((data?.creditAdded ?? 0) > 0.0001) {
+        payExtra.push(`${formatEur(data?.creditAdded ?? 0)} avans`);
+      }
+      setMsg(
+        payExtra.length
+          ? `Avans kaydedildi · ${payExtra.join(" · ")}`
+          : "Avans kaydedildi"
+      );
+      setPayAmount("");
+      setPayPartyId("");
+      setPaySaleId("");
+      load();
+      return;
+    }
+
+    if (!paySaleId || !selectedPay) {
+      setMsgError(true);
+      setMsg("Tahsilat için satış veya avans carisi seç");
       return;
     }
     setPayBusy(true);
@@ -1554,16 +1624,25 @@ export default function TepsiPage() {
           onSubmit={submitPayment}
           className="grid gap-3 md:grid-cols-2 lg:grid-cols-5"
         >
-          <Field label="Satış (açık alacak)">
+          <Field label="Satış / avans">
             <SearchableSelect
-              value={paySaleId}
+              value={
+                payPartyId ? `avans:${payPartyId}` : paySaleId
+              }
               onChange={(id) => {
+                if (id.startsWith("avans:")) {
+                  setPaySaleId("");
+                  setPayPartyId(id.slice("avans:".length));
+                  setPayAmount("");
+                  return;
+                }
+                setPayPartyId("");
                 setPaySaleId(id);
                 const s = openSales.find((x) => x._id === id);
                 if (s) setPayAmount(String(s.remaining));
               }}
               options={openSaleOptions}
-              placeholder="Harf yaz, açık alacak süzülür"
+              placeholder="Harf yaz — satış veya avans carisi"
             />
           </Field>
           <Field label="Tahsilat tarihi">
@@ -1576,13 +1655,24 @@ export default function TepsiPage() {
             />
           </Field>
           <Field label="AFM">
-            <input className={inputClass} value={selectedPayAfm} readOnly />
+            <input
+              className={inputClass}
+              value={
+                payPartyId
+                  ? (tahsilatParties.find((p) => p._id === payPartyId)?.code ||
+                      "").trim()
+                  : selectedPayAfm
+              }
+              readOnly
+            />
           </Field>
           <Field
             label={
-              selectedPay
-                ? `Tutar (kalan ${formatEur(selectedPay.remaining)}, fazlası borca / sonraki siparişe)`
-                : "Tutar"
+              payPartyId
+                ? "Tutar (açık alacak yoksa tamamı avans)"
+                : selectedPay
+                  ? `Tutar (kalan ${formatEur(selectedPay.remaining)}, fazlası borca / sonraki siparişe)`
+                  : "Tutar"
             }
           >
             <input
@@ -1607,7 +1697,11 @@ export default function TepsiPage() {
           </Field>
           <div className="lg:col-span-5">
             <button className={btnPrimary} type="submit" disabled={payBusy}>
-              {payBusy ? "Kaydediliyor…" : "Tahsilatı kaydet"}
+              {payBusy
+                ? "Kaydediliyor…"
+                : payPartyId
+                  ? "Avansı kaydet"
+                  : "Tahsilatı kaydet"}
             </button>
           </div>
         </form>

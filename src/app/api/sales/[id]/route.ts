@@ -137,13 +137,8 @@ export async function PATCH(
         direction: "receive",
       }).sort({ date: 1, createdAt: 1 });
 
-      if (!payments.length) {
-        return NextResponse.json(
-          { error: "Bu satışta güncellenecek tahsilat yok" },
-          { status: 400 }
-        );
-      }
-
+      // Avans / başka satıştan düşülen tahsilatta saleId olmayabilir —
+      // satır düzenlemesini engelleme, yöntem/tarih varsa güncelle.
       for (const p of payments) {
         if (data.paymentMethod !== undefined) p.method = data.paymentMethod;
         if (data.paymentDate) p.date = toUtcNoon(data.paymentDate);

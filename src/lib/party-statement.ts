@@ -2,7 +2,7 @@ import { Types } from "mongoose";
 import { Party } from "@/lib/models/Party";
 import { Sale } from "@/lib/models/Sale";
 import { Purchase } from "@/lib/models/Purchase";
-import { Payment } from "@/lib/models/Payment";
+import { Expense, Payment } from "@/lib/models/Payment";
 import { roundMoney, grossFromNet } from "@/lib/vat";
 
 export const PARTY_TYPE_LABEL: Record<string, string> = {
@@ -15,8 +15,8 @@ export const PARTY_TYPE_LABEL: Record<string, string> = {
 };
 
 export type PartyStatement = {
-  /** customer = satış/tahsilat; supplier = alım/ödeme */
-  mode: "customer" | "supplier";
+  /** customer = satış/tahsilat; supplier = alım/ödeme; staff = gider/ödeme */
+  mode: "customer" | "supplier" | "staff" | "expense";
   party: {
     id: string;
     name: string;
@@ -511,6 +511,371 @@ export async function buildSupplierStatement(
   };
 }
 
+async function buildStaffStatement(
+  party: {
+    _id: unknown;
+    name: string;
+    type: string;
+    customerCode?: string;
+    code?: string;
+  },
+  from: string,
+  to: string
+): Promise<PartyStatement> {
+  const partyOid = new Types.ObjectId(String(party._id));
+  const start = dayStart(from);
+  const end = dayEnd(to);
+
+  const [before, paymentsBefore, inPeriod, paymentsInPeriod] = await Promise.all([
+    Expense.find({ partyId: partyOid, date: { $lt: start } })
+      .select("amountNet vatRate")
+      .lean(),
+    Payment.find({
+      partyId: partyOid,
+      direction: "pay",
+      date: { $lt: start },
+    })
+      .select("amount")
+      .lean(),
+    Expense.find({ partyId: partyOid, date: { $gte: start, $lte: end } })
+      .sort({ date: 1, createdAt: 1 })
+      .lean(),
+    Payment.find({
+      partyId: partyOid,
+      direction: "pay",
+      date: { $gte: start, $lte: end },
+    })
+      .sort({ date: 1, createdAt: 1 })
+      .lean(),
+  ]);
+
+  const openingExp = roundMoney(
+    before.reduce((s, x) => s + grossFromNet(x.amountNet ?? 0, x.vatRate ?? 0), 0)
+  );
+  const openingPaid = roundMoney(
+    paymentsBefore.reduce((s, x) => s + (x.amount ?? 0), 0)
+  );
+  const openingBalance = roundMoney(openingExp - openingPaid);
+
+  const sales = inPeriod.map((e) => {
+    const isOpening = Boolean(e.isOpening);
+    const totalRevenue = roundMoney(
+      grossFromNet(e.amountNet ?? 0, e.vatRate ?? 0)
+    );
+    const label =
+      (e.description || "").trim() ||
+      (e.category || "").trim() ||
+      (isOpening ? "Açılış borcu" : "Gider");
+    return {
+      id: String(e._id),
+      date: e.date,
+      isOpening,
+      totalRevenue,
+      totalNet: roundMoney(e.amountNet ?? 0),
+      paidAmount: roundMoney(e.paidAmount ?? 0),
+      lines: [
+        {
+          productName: isOpening ? "Açılış borcu" : label,
+          unit: "",
+          qty: 1,
+          unitPrice: totalRevenue,
+          vatRate: e.vatRate ?? 0,
+          lineNet: roundMoney(e.amountNet ?? 0),
+          lineTotal: totalRevenue,
+        },
+      ],
+      linesLabel: isOpening ? "Açılış borcu" : label,
+    };
+  });
+
+  const payments = paymentsInPeriod.map((pay) => ({
+    id: String(pay._id),
+    date: pay.date,
+    amount: roundMoney(pay.amount ?? 0),
+    method: pay.method === "bank" ? "bank" : "cash",
+    methodLabel: pay.method === "bank" ? "Banka" : "Nakit",
+    note: (pay.note || "").trim() || "Ödeme",
+    saleId: pay.expenseId ? String(pay.expenseId) : "",
+  }));
+
+  const periodSalesTotal = roundMoney(
+    sales.reduce((s, x) => s + x.totalRevenue, 0)
+  );
+  const periodOpeningSalesTotal = roundMoney(
+    sales.filter((x) => x.isOpening).reduce((s, x) => s + x.totalRevenue, 0)
+  );
+  const periodCiroTotal = roundMoney(
+    periodSalesTotal - periodOpeningSalesTotal
+  );
+  const periodPaidTotal = roundMoney(
+    payments.reduce((s, x) => s + x.amount, 0)
+  );
+  const closingBalance = roundMoney(
+    openingBalance + periodSalesTotal - periodPaidTotal
+  );
+
+  type DayBucket = {
+    dateKey: string;
+    salesTotal: number;
+    paidTotal: number;
+    sales: typeof sales;
+    payments: typeof payments;
+  };
+  const byDay = new Map<string, DayBucket>();
+  for (const s of sales) {
+    const key = dayKey(s.date);
+    const cur = byDay.get(key) ?? {
+      dateKey: key,
+      salesTotal: 0,
+      paidTotal: 0,
+      sales: [],
+      payments: [],
+    };
+    cur.salesTotal = roundMoney(
+      cur.salesTotal + (s.isOpening ? 0 : s.totalRevenue)
+    );
+    cur.sales.push(s);
+    byDay.set(key, cur);
+  }
+  for (const p of payments) {
+    const key = dayKey(p.date);
+    const cur = byDay.get(key) ?? {
+      dateKey: key,
+      salesTotal: 0,
+      paidTotal: 0,
+      sales: [],
+      payments: [],
+    };
+    cur.paidTotal = roundMoney(cur.paidTotal + p.amount);
+    cur.payments.push(p);
+    byDay.set(key, cur);
+  }
+
+  return {
+    mode: "staff",
+    party: {
+      id: String(party._id),
+      name: party.name,
+      type: party.type,
+      typeLabel: PARTY_TYPE_LABEL[party.type] ?? party.type,
+      customerCode: party.customerCode ?? "",
+      code: party.code ?? "",
+    },
+    from,
+    to,
+    openingBalance,
+    periodSalesTotal,
+    periodCiroTotal,
+    periodOpeningSalesTotal,
+    periodPaidTotal,
+    closingBalance,
+    sales,
+    payments,
+    daily: Array.from(byDay.values()).sort((a, b) =>
+      a.dateKey.localeCompare(b.dateKey)
+    ),
+  };
+}
+
+function escapeRegex(s: string) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export async function listExpenseCategories() {
+  const rows = await Expense.aggregate<{
+    _id: string;
+    n: number;
+    first: Date;
+  }>([
+    { $match: { category: { $type: "string", $ne: "" } } },
+    {
+      $group: {
+        _id: "$category",
+        n: { $sum: 1 },
+        first: { $min: "$date" },
+      },
+    },
+    { $sort: { _id: 1 } },
+  ]);
+  return rows.map((r) => ({
+    category: String(r._id || "").trim(),
+    count: r.n,
+    firstDate: r.first
+      ? new Date(r.first).toISOString().slice(0, 10)
+      : "",
+  }));
+}
+
+export async function buildExpenseCategoryStatement(
+  category: string,
+  from: string,
+  to: string
+): Promise<PartyStatement> {
+  const cat = category.trim();
+  if (!cat) throw new Error("Gider kategorisi seç");
+
+  const start = dayStart(from);
+  const end = dayEnd(to);
+  const catMatch = {
+    category: { $regex: `^${escapeRegex(cat)}$`, $options: "i" },
+  };
+
+  const inAll = await Expense.find(catMatch)
+    .select("_id amountNet vatRate")
+    .lean();
+  const ids = inAll.map((e) => e._id);
+
+  const [before, paymentsBefore, inPeriod, paymentsInPeriod] = await Promise.all([
+    Expense.find({ ...catMatch, date: { $lt: start } })
+      .select("amountNet vatRate")
+      .lean(),
+    Payment.find({
+      expenseId: { $in: ids },
+      direction: "pay",
+      date: { $lt: start },
+    })
+      .select("amount")
+      .lean(),
+    Expense.find({ ...catMatch, date: { $gte: start, $lte: end } })
+      .sort({ date: 1, createdAt: 1 })
+      .lean(),
+    Payment.find({
+      expenseId: { $in: ids },
+      direction: "pay",
+      date: { $gte: start, $lte: end },
+    })
+      .sort({ date: 1, createdAt: 1 })
+      .lean(),
+  ]);
+
+  const openingExp = roundMoney(
+    before.reduce((s, x) => s + grossFromNet(x.amountNet ?? 0, x.vatRate ?? 0), 0)
+  );
+  const openingPaid = roundMoney(
+    paymentsBefore.reduce((s, x) => s + (x.amount ?? 0), 0)
+  );
+  const openingBalance = roundMoney(openingExp - openingPaid);
+
+  const sales = inPeriod.map((e) => {
+    const isOpening = Boolean(e.isOpening);
+    const totalRevenue = roundMoney(
+      grossFromNet(e.amountNet ?? 0, e.vatRate ?? 0)
+    );
+    const label =
+      (e.description || "").trim() ||
+      (e.category || "").trim() ||
+      (isOpening ? "Açılış borcu" : "Gider");
+    return {
+      id: String(e._id),
+      date: e.date,
+      isOpening,
+      totalRevenue,
+      totalNet: roundMoney(e.amountNet ?? 0),
+      paidAmount: roundMoney(e.paidAmount ?? 0),
+      lines: [
+        {
+          productName: isOpening ? "Açılış borcu" : label,
+          unit: "",
+          qty: 1,
+          unitPrice: totalRevenue,
+          vatRate: e.vatRate ?? 0,
+          lineNet: roundMoney(e.amountNet ?? 0),
+          lineTotal: totalRevenue,
+        },
+      ],
+      linesLabel: isOpening ? "Açılış borcu" : label,
+    };
+  });
+
+  const payments = paymentsInPeriod.map((pay) => ({
+    id: String(pay._id),
+    date: pay.date,
+    amount: roundMoney(pay.amount ?? 0),
+    method: pay.method === "bank" ? "bank" : "cash",
+    methodLabel: pay.method === "bank" ? "Banka" : "Nakit",
+    note: (pay.note || "").trim() || "Ödeme",
+    saleId: pay.expenseId ? String(pay.expenseId) : "",
+  }));
+
+  const periodSalesTotal = roundMoney(
+    sales.reduce((s, x) => s + x.totalRevenue, 0)
+  );
+  const periodOpeningSalesTotal = roundMoney(
+    sales.filter((x) => x.isOpening).reduce((s, x) => s + x.totalRevenue, 0)
+  );
+  const periodCiroTotal = roundMoney(
+    periodSalesTotal - periodOpeningSalesTotal
+  );
+  const periodPaidTotal = roundMoney(
+    payments.reduce((s, x) => s + x.amount, 0)
+  );
+  const closingBalance = roundMoney(
+    openingBalance + periodSalesTotal - periodPaidTotal
+  );
+
+  type DayBucket = {
+    dateKey: string;
+    salesTotal: number;
+    paidTotal: number;
+    sales: typeof sales;
+    payments: typeof payments;
+  };
+  const byDay = new Map<string, DayBucket>();
+  for (const s of sales) {
+    const key = dayKey(s.date);
+    const cur = byDay.get(key) ?? {
+      dateKey: key,
+      salesTotal: 0,
+      paidTotal: 0,
+      sales: [],
+      payments: [],
+    };
+    cur.salesTotal = roundMoney(
+      cur.salesTotal + (s.isOpening ? 0 : s.totalRevenue)
+    );
+    cur.sales.push(s);
+    byDay.set(key, cur);
+  }
+  for (const p of payments) {
+    const key = dayKey(p.date);
+    const cur = byDay.get(key) ?? {
+      dateKey: key,
+      salesTotal: 0,
+      paidTotal: 0,
+      sales: [],
+      payments: [],
+    };
+    cur.paidTotal = roundMoney(cur.paidTotal + p.amount);
+    cur.payments.push(p);
+    byDay.set(key, cur);
+  }
+
+  return {
+    mode: "expense",
+    party: {
+      id: `gider:${cat}`,
+      name: cat,
+      type: "expense",
+      typeLabel: "Sabit gider",
+      customerCode: "",
+      code: "",
+    },
+    from,
+    to,
+    openingBalance,
+    periodSalesTotal,
+    periodCiroTotal,
+    periodOpeningSalesTotal,
+    periodPaidTotal,
+    closingBalance,
+    sales,
+    payments,
+    daily: Array.from(byDay.values()).sort((a, b) =>
+      a.dateKey.localeCompare(b.dateKey)
+    ),
+  };
+}
+
 export type StatementScope =
   | "all"
   | "store"
@@ -518,20 +883,58 @@ export type StatementScope =
   | "wholesale_teo"
   | "person"
   | "supplier"
+  | "staff"
+  | "expense"
   | "one";
+
+const ALL_TYPES = [
+  "store",
+  "wholesale",
+  "wholesale_teo",
+  "person",
+  "supplier",
+  "staff",
+];
 
 export async function buildStatementsForScope(
   scope: StatementScope,
   from: string,
   to: string,
-  partyId?: string
+  partyId?: string,
+  category?: string
 ) {
+  if (scope === "expense") {
+    const cat = (category || "").trim();
+    if (cat) {
+      const st = await buildExpenseCategoryStatement(cat, from, to);
+      return {
+        scope,
+        scopeLabel: `Gider · ${st.party.name}`,
+        from,
+        to,
+        statements: [st],
+      };
+    }
+    const cats = await listExpenseCategories();
+    cats.sort((a, b) => a.category.localeCompare(b.category, "tr"));
+    const statements: PartyStatement[] = [];
+    for (const row of cats) {
+      if (!row.category) continue;
+      statements.push(
+        await buildExpenseCategoryStatement(row.category, from, to)
+      );
+    }
+    return {
+      scope,
+      scopeLabel: "Sabit giderler",
+      from,
+      to,
+      statements,
+    };
+  }
+
   const types =
-    scope === "all"
-      ? ["store", "wholesale", "wholesale_teo", "person"]
-      : scope === "one"
-        ? null
-        : [scope];
+    scope === "all" ? ALL_TYPES : scope === "one" ? null : [scope];
 
   let parties;
   if (scope === "one") {
@@ -552,7 +955,9 @@ export async function buildStatementsForScope(
 
   const statements: PartyStatement[] = [];
   for (const p of parties) {
-    if (p.type === "supplier" || scope === "supplier") {
+    if (p.type === "staff") {
+      statements.push(await buildStaffStatement(p, from, to));
+    } else if (p.type === "supplier") {
       statements.push(await buildSupplierStatement(p, from, to));
     } else {
       statements.push(await buildPartyStatement(p, from, to));
@@ -561,7 +966,7 @@ export async function buildStatementsForScope(
 
   const scopeLabel =
     scope === "all"
-      ? "Tümü (şube + toptan + toptan TEO + şahıs)"
+      ? "Tümü (tüm cariler)"
       : scope === "store"
         ? "Şubeler"
         : scope === "wholesale"
@@ -572,7 +977,9 @@ export async function buildStatementsForScope(
               ? "Şahıs"
               : scope === "supplier"
                 ? "Tedarikçiler"
-                : statements[0]?.party.name ?? "Cari";
+                : scope === "staff"
+                  ? "Personel"
+                  : statements[0]?.party.name ?? "Cari";
 
   return { scope, scopeLabel, from, to, statements };
 }

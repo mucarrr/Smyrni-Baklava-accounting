@@ -44,10 +44,22 @@ export function SearchableSelect({
   const filtered = useMemo(() => {
     const q = norm(query);
     if (!q) return options;
-    return options.filter((o) => {
-      const hay = norm(`${o.label} ${o.keywords ?? ""}`);
-      return hay.includes(q);
-    });
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const scored = options
+      .map((o) => {
+        const label = norm(o.label);
+        const hay = norm(`${o.label} ${o.keywords ?? ""}`);
+        if (!tokens.every((t) => hay.includes(t))) return null;
+        const starts = tokens.every((t) =>
+          label.split(/\s+/).some((w) => w.startsWith(t))
+        )
+          ? 0
+          : 1;
+        return { o, starts };
+      })
+      .filter((x): x is { o: SearchableOption; starts: number } => Boolean(x));
+    scored.sort((a, b) => a.starts - b.starts);
+    return scored.map((x) => x.o);
   }, [options, query]);
 
   useEffect(() => {
@@ -145,7 +157,7 @@ export function SearchableSelect({
         <ul
           id={listId}
           role="listbox"
-          className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded border border-(--line) bg-white py-1 text-sm shadow-sm"
+          className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded border border-(--line) bg-white py-1 text-sm shadow-sm"
         >
           {filtered.length ? (
             filtered.map((opt, i) => (

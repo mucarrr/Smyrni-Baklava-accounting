@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { buildStatementsForScope } from "@/lib/party-statement";
+import "@/lib/models/register";
 
 const SCOPES = [
   "all",
@@ -10,6 +11,8 @@ const SCOPES = [
   "wholesale_teo",
   "person",
   "supplier",
+  "staff",
+  "expense",
   "one",
 ] as const;
 
@@ -23,6 +26,7 @@ export async function GET(req: Request) {
   const to = url.searchParams.get("to");
   const scope = (url.searchParams.get("scope") || "all") as (typeof SCOPES)[number];
   const partyId = url.searchParams.get("partyId") || undefined;
+  const category = url.searchParams.get("category") || undefined;
 
   if (
     !from ||
@@ -47,7 +51,13 @@ export async function GET(req: Request) {
 
   try {
     await connectDb();
-    const result = await buildStatementsForScope(scope, from, to, partyId);
+    const result = await buildStatementsForScope(
+      scope,
+      from,
+      to,
+      partyId,
+      category
+    );
     return NextResponse.json(result);
   } catch (e) {
     return NextResponse.json(
