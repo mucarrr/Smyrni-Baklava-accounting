@@ -28,6 +28,8 @@ export type PartyStatement = {
   from: string;
   to: string;
   openingBalance: number;
+  /** Günlük yürüyen bakiyenin dönem başı: önceki satış − önceki tahsilat */
+  dailyStartBalance: number;
   /** Dönem satış / alım (açılış dahil) — bakiye için */
   periodSalesTotal: number;
   /** Dönem ciro / alım (açılış hariç) */
@@ -67,6 +69,8 @@ export type PartyStatement = {
     dateKey: string;
     salesTotal: number;
     paidTotal: number;
+    /** Gün sonu kalan borç */
+    remaining?: number;
     sales: PartyStatement["sales"];
     payments: PartyStatement["payments"];
   }[];
@@ -88,6 +92,19 @@ function dayKey(d: Date | string) {
   return `${y}-${m}-${day}`;
 }
 
+/** Gün sonu kalan: dönem başı borç + o güne kadarki satış/alım/gider − tahsilat/ödeme */
+function withDailyRemaining(st: PartyStatement): PartyStatement {
+  let bal = roundMoney(st.dailyStartBalance ?? st.openingBalance);
+  const daily = st.daily.map((d) => {
+    const dayCharge = roundMoney(
+      d.sales.reduce((s, x) => s + (x.totalRevenue ?? 0), 0)
+    );
+    bal = roundMoney(bal + dayCharge - (d.paidTotal ?? 0));
+    return { ...d, remaining: bal };
+  });
+  return { ...st, daily };
+}
+
 export async function buildPartyStatement(
   party: {
     _id: unknown;
@@ -103,7 +120,7 @@ export async function buildPartyStatement(
   const start = dayStart(from);
   const end = dayEnd(to);
 
-  const [salesBefore, salesInPeriod, paymentsInPeriod, partyCredit] =
+  const [salesBefore, salesInPeriod, paymentsInPeriod, paymentsBefore, partyCredit] =
     await Promise.all([
       Sale.find({ partyId: partyOid, date: { $lt: start } })
         .select("totalRevenue paidAmount")
@@ -119,6 +136,13 @@ export async function buildPartyStatement(
       })
         .sort({ date: 1, createdAt: 1 })
         .lean(),
+      Payment.find({
+        partyId: partyOid,
+        direction: "receive",
+        date: { $lt: start },
+      })
+        .select("amount")
+        .lean(),
       Party.findById(partyOid).select("saleCredit").lean(),
     ]);
 
@@ -131,6 +155,10 @@ export async function buildPartyStatement(
   );
   const saleCredit = roundMoney(
     (partyCredit as { saleCredit?: number } | null)?.saleCredit ?? 0
+  );
+  const dailyStartBalance = roundMoney(
+    salesBefore.reduce((s, x) => s + (x.totalRevenue ?? 0), 0) -
+      paymentsBefore.reduce((s, x) => s + (x.amount ?? 0), 0)
   );
 
   const sales = salesInPeriod.map((s) => {
@@ -284,6 +312,7 @@ export async function buildPartyStatement(
     from,
     to,
     openingBalance,
+    dailyStartBalance,
     periodSalesTotal,
     periodCiroTotal,
     periodOpeningSalesTotal,
@@ -295,7 +324,6 @@ export async function buildPartyStatement(
   };
 }
 
-/** Tedarikçi: alımlar − ödemeler */
 export async function buildSupplierStatement(
   party: {
     _id: unknown;
@@ -500,6 +528,7 @@ export async function buildSupplierStatement(
     from,
     to,
     openingBalance,
+    dailyStartBalance: openingBalance,
     periodSalesTotal,
     periodCiroTotal,
     periodOpeningSalesTotal,
@@ -664,6 +693,7 @@ async function buildStaffStatement(
     from,
     to,
     openingBalance,
+    dailyStartBalance: openingBalance,
     periodSalesTotal,
     periodCiroTotal,
     periodOpeningSalesTotal,
@@ -863,6 +893,7 @@ export async function buildExpenseCategoryStatement(
     from,
     to,
     openingBalance,
+    dailyStartBalance: openingBalance,
     periodSalesTotal,
     periodCiroTotal,
     periodOpeningSalesTotal,
@@ -906,7 +937,9 @@ export async function buildStatementsForScope(
   if (scope === "expense") {
     const cat = (category || "").trim();
     if (cat) {
-      const st = await buildExpenseCategoryStatement(cat, from, to);
+      const st = withDailyRemaining(
+        await buildExpenseCategoryStatement(cat, from, to)
+      );
       return {
         scope,
         scopeLabel: `Gider · ${st.party.name}`,
@@ -921,7 +954,9 @@ export async function buildStatementsForScope(
     for (const row of cats) {
       if (!row.category) continue;
       statements.push(
-        await buildExpenseCategoryStatement(row.category, from, to)
+        withDailyRemaining(
+          await buildExpenseCategoryStatement(row.category, from, to)
+        )
       );
     }
     return {
@@ -956,11 +991,13 @@ export async function buildStatementsForScope(
   const statements: PartyStatement[] = [];
   for (const p of parties) {
     if (p.type === "staff") {
-      statements.push(await buildStaffStatement(p, from, to));
+      statements.push(withDailyRemaining(await buildStaffStatement(p, from, to)));
     } else if (p.type === "supplier") {
-      statements.push(await buildSupplierStatement(p, from, to));
+      statements.push(
+        withDailyRemaining(await buildSupplierStatement(p, from, to))
+      );
     } else {
-      statements.push(await buildPartyStatement(p, from, to));
+      statements.push(withDailyRemaining(await buildPartyStatement(p, from, to)));
     }
   }
 

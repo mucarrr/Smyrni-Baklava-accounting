@@ -7,7 +7,11 @@ import { Sale } from "@/lib/models/Sale";
 import { Party, isReceivablePartyType } from "@/lib/models/Party";
 import { Payment } from "@/lib/models/Payment";
 import { roundMoney } from "@/lib/vat";
-import { adjustOpeningCredit, settleCustomerExcess } from "@/lib/customer-credit";
+import {
+  adjustOpeningCredit,
+  reallocatePartyReceives,
+  settleCustomerExcess,
+} from "@/lib/customer-credit";
 import { formatEur } from "@/lib/utils";
 import { logDeletion, logUpdate } from "@/lib/activity-log";
 
@@ -301,8 +305,14 @@ export async function DELETE(
         roundMoney(sale.totalRevenue ?? 0)
       );
     }
+    const partyId = String(
+      sale.partyId && typeof sale.partyId === "object" && "_id" in sale.partyId
+        ? (sale.partyId as { _id: unknown })._id
+        : sale.partyId
+    );
     await Payment.deleteMany({ saleId: id });
     await Sale.deleteOne({ _id: id });
+    await reallocatePartyReceives(partyId);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return NextResponse.json(

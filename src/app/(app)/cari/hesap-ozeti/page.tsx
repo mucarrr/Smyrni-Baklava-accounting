@@ -82,6 +82,7 @@ type DayRow = {
   dateKey: string;
   salesTotal: number;
   paidTotal: number;
+  remaining?: number;
   sales: StatementSale[];
   payments: StatementPayment[];
 };
@@ -276,8 +277,10 @@ function buildShareText(result: BulkResult): string {
           : "—";
         const pay =
           d.paidTotal > 0 ? ` | ödeme ${formatEur(d.paidTotal)}` : "";
+        const rem =
+          d.remaining != null ? ` | kalan ${formatEur(d.remaining)}` : "";
         lines.push(
-          `${formatDateTr(d.dateKey)}: ${products} | ${sup ? "alım" : "satış"} ${formatEur(d.salesTotal)}${pay}`
+          `${formatDateTr(d.dateKey)}: ${products} | ${sup ? "alım" : "satış"} ${formatEur(d.salesTotal)}${pay}${rem}`
         );
       }
     }
@@ -905,6 +908,7 @@ function StatementBlock({
                 {staff ? "Gider (brüt)" : supplier ? "Alım (brüt)" : "Satış (brüt)"}
               </th>
               <th className="pb-2">{supplier ? "Ödeme" : "Tahsilat"}</th>
+              <th className="pb-2 text-right">Kalan borç</th>
             </tr>
           </thead>
           <tbody>
@@ -935,11 +939,14 @@ function StatementBlock({
                 <td className="py-2 align-top">
                   {d.paidTotal > 0 ? formatEur(d.paidTotal) : "—"}
                 </td>
+                <td className="py-2 align-top text-right font-medium tabular-nums">
+                  {formatEur(d.remaining ?? 0)}
+                </td>
               </tr>
             ))}
             {!data.daily.length ? (
               <tr>
-                <td colSpan={4} className="py-4 text-(--muted)">
+                <td colSpan={5} className="py-4 text-(--muted)">
                   Bu dönemde hareket yok.
                 </td>
               </tr>
@@ -952,12 +959,20 @@ function StatementBlock({
               </td>
               <td className="py-2">{formatEur(data.periodCiroTotal ?? data.periodSalesTotal)}</td>
               <td className="py-2">{formatEur(data.periodPaidTotal)}</td>
+              <td className="py-2 text-right">
+                {formatEur(
+                  data.daily.length
+                    ? (data.daily[data.daily.length - 1]?.remaining ??
+                      data.closingBalance)
+                    : data.closingBalance
+                )}
+              </td>
             </tr>
             <tr className="border-t border-(--line) bg-[#1f6b4a] font-medium text-white">
-              <td className="py-2" colSpan={3}>
+              <td className="py-2" colSpan={4}>
                 Kapanış bakiyesi (borç)
               </td>
-              <td className="py-2">{formatEur(data.closingBalance)}</td>
+              <td className="py-2 text-right">{formatEur(data.closingBalance)}</td>
             </tr>
           </tfoot>
         </table>

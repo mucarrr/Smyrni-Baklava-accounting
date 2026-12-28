@@ -10,7 +10,10 @@ import { buildSaleLines, rememberPartyPrices } from "@/lib/sales";
 import { roundMoney } from "@/lib/vat";
 import { formatEur } from "@/lib/utils";
 import { logDeletion, logUpdate } from "@/lib/activity-log";
-import { settleCustomerExcess } from "@/lib/customer-credit";
+import {
+  reallocatePartyReceives,
+  settleCustomerExcess,
+} from "@/lib/customer-credit";
 
 const lineSchema = z.object({
   productId: z.string().min(1),
@@ -219,8 +222,14 @@ export async function DELETE(
       await StockMovement.deleteMany({ saleId: id });
     }
 
+    const partyId = String(
+      sale.partyId && typeof sale.partyId === "object" && "_id" in sale.partyId
+        ? (sale.partyId as { _id: unknown })._id
+        : sale.partyId
+    );
     await Payment.deleteMany({ saleId: id });
     await Sale.findByIdAndDelete(id);
+    await reallocatePartyReceives(partyId);
 
     return NextResponse.json({ ok: true });
   } catch (e) {
