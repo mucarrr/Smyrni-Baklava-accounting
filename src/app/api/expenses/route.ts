@@ -41,7 +41,6 @@ export async function GET() {
   await connectDb();
   const items = await Expense.find()
     .sort({ date: -1, createdAt: -1 })
-    .limit(200)
     .populate("partyId", "name type")
     .populate("branchPartyId", "name type owned")
     .lean();

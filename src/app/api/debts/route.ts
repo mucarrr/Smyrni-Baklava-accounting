@@ -31,7 +31,6 @@ export async function GET() {
       .lean(),
     Expense.find()
       .sort({ date: -1 })
-      .limit(300)
       .populate("partyId", "name type")
       .lean(),
     Party.find({ type: "staff", active: true }).sort({ name: 1 }).lean(),

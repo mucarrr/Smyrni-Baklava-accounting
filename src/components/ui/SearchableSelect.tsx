@@ -21,7 +21,8 @@ type Props = {
 };
 
 function norm(s: string) {
-  return s.toLocaleLowerCase("tr-TR").trim();
+  // ASCII I → ı (tr-TR); aramada i/ı aynı sayılsın (MALIYE ~ maliye)
+  return s.toLocaleLowerCase("tr-TR").replaceAll("ı", "i").trim();
 }
 
 export function SearchableSelect({
