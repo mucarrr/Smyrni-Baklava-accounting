@@ -457,104 +457,30 @@ export default function BorclarPage() {
 
           {/* Üst: PDF ile aynı özet sırası */}
           <div className="print:hidden space-y-4">
-            {data.supplierBalances.length ? (
-              <Panel className="overflow-x-auto">
-                <h3 className="mb-2 rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
-                  Tedarikçi bakiyeleri
-                </h3>
-                <table className="w-full text-left text-sm">
-                  <thead className="tone-green">
-                    <tr>
-                      <th className="pb-2 font-medium">Tedarikçi</th>
-                      <th className="pb-2 font-medium">Toplam borç</th>
-                      <th className="pb-2 font-medium">Ödenen</th>
-                      <th className="pb-2 font-medium">Kalan</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.supplierBalances.map((s) => (
-                      <tr
-                        key={s.partyName}
-                        className="border-t border-(--line)"
-                      >
-                        <td className="py-2">{s.partyName}</td>
-                        <td className="py-2">{formatEur(s.total)}</td>
-                        <td className="py-2">{formatEur(s.paid)}</td>
-                        <td className="py-2 font-medium">
-                          {formatEur(s.remaining)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </Panel>
-            ) : null}
-
-            {(data.personBalances ?? []).length ? (
-              <Panel className="overflow-x-auto">
-                <h3 className="mb-2 rounded-md bg-[#9a6412] px-3 py-1.5 text-sm font-semibold text-white">
-                  Şahıs bakiyeleri
-                </h3>
-                <table className="w-full text-left text-sm">
-                  <thead className="tone-gold">
-                    <tr>
-                      <th className="pb-2 font-medium">Şahıs</th>
-                      <th className="pb-2 font-medium">Toplam borç</th>
-                      <th className="pb-2 font-medium">Ödenen</th>
-                      <th className="pb-2 font-medium">Kalan</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(data.personBalances ?? []).map((s) => (
-                      <tr
-                        key={s.partyName}
-                        className="border-t border-(--line)"
-                      >
-                        <td className="py-2">{s.partyName}</td>
-                        <td className="py-2">{formatEur(s.total)}</td>
-                        <td className="py-2">{formatEur(s.paid)}</td>
-                        <td className="py-2 font-medium">
-                          {formatEur(s.remaining)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </Panel>
-            ) : null}
-
-            {(data.staffBalances ?? []).length ? (
-              <Panel className="overflow-x-auto">
-                <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
-                  Personel bakiyeleri
-                </h3>
-                <table className="w-full text-left text-sm">
-                  <thead className="tone-blue">
-                    <tr>
-                      <th className="pb-2 font-medium">Personel</th>
-                      <th className="pb-2 font-medium">Toplam borç</th>
-                      <th className="pb-2 font-medium">Ödenen</th>
-                      <th className="pb-2 font-medium">Kalan</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(data.staffBalances ?? []).map((s) => (
-                      <tr
-                        key={s.partyName}
-                        className="border-t border-(--line)"
-                      >
-                        <td className="py-2">{s.partyName}</td>
-                        <td className="py-2">{formatEur(s.total)}</td>
-                        <td className="py-2">{formatEur(s.paid)}</td>
-                        <td className="py-2 font-medium">
-                          {formatEur(s.remaining)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </Panel>
-            ) : null}
+            <BalanceTable
+              title="Tedarikçi bakiyeleri"
+              nameLabel="Tedarikçi"
+              headerClass="tone-green"
+              tone={PRINT_TONES.supplier}
+              rows={data.supplierBalances}
+              total={data.totals.supplierOpen}
+            />
+            <BalanceTable
+              title="Şahıs bakiyeleri"
+              nameLabel="Şahıs"
+              headerClass="tone-gold"
+              tone={PRINT_TONES.person}
+              rows={data.personBalances ?? []}
+              total={data.totals.personOpen ?? 0}
+            />
+            <BalanceTable
+              title="Personel bakiyeleri"
+              nameLabel="Personel"
+              headerClass="tone-blue"
+              tone={PRINT_TONES.staff}
+              rows={data.staffBalances ?? []}
+              total={data.totals.staffOpen ?? 0}
+            />
 
             {data.expenseDebts.length ? (
               <Panel className="overflow-x-auto">
@@ -1352,6 +1278,49 @@ function CategoryBlock({
         </td>
       </tr>
     </>
+  );
+}
+
+function BalanceTable({
+  title,
+  nameLabel,
+  headerClass,
+  tone,
+  rows,
+  total,
+}: {
+  title: string;
+  nameLabel: string;
+  headerClass: string;
+  tone: { bar: string; soft: string; ink: string };
+  rows: SupplierBalance[];
+  total: number;
+}) {
+  if (!rows.length) return null;
+  return (
+    <Panel className="overflow-x-auto">
+      <ScreenBand title={title} total={total} tone={tone} />
+      <table className="w-full text-left text-sm">
+        <thead className={headerClass}>
+          <tr>
+            <th className="pb-2 font-medium">{nameLabel}</th>
+            <th className="pb-2 font-medium">Toplam borç</th>
+            <th className="pb-2 font-medium">Ödenen</th>
+            <th className="pb-2 font-medium">Kalan</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((s) => (
+            <tr key={s.partyName} className="border-t border-(--line)">
+              <td className="py-2">{s.partyName}</td>
+              <td className="py-2">{formatEur(s.total)}</td>
+              <td className="py-2">{formatEur(s.paid)}</td>
+              <td className="py-2 font-medium">{formatEur(s.remaining)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Panel>
   );
 }
 

@@ -3,14 +3,14 @@ import { connectDb } from "@/lib/mongodb";
 import { requireSession } from "@/lib/api";
 import { Party } from "@/lib/models/Party";
 import { Sale } from "@/lib/models/Sale";
-import { Expense } from "@/lib/models/Payment";
+import { Expense, Payment } from "@/lib/models/Payment";
 import { BranchCiro } from "@/lib/models/BranchCiro";
 import { grossFromNet, roundMoney } from "@/lib/vat";
 import "@/lib/models/register";
 
 export const dynamic = "force-dynamic";
 
-/** Şube aylık K/Z: ciro − transfer (özel fiyat) − şube giderleri */
+/** Şube aylık K/Z: ciro − transfer − gider + tahsilat */
 export async function GET(req: Request) {
   const { error } = await requireSession();
   if (error) return error;
@@ -52,7 +52,7 @@ export async function GET(req: Request) {
   const results = [];
   for (const b of branches) {
     const id = String(b._id);
-    const [ciros, transfers, expenses] = await Promise.all([
+    const [ciros, transfers, expenses, payments] = await Promise.all([
       BranchCiro.find({
         partyId: b._id,
         date: { $gte: start, $lt: end },
@@ -70,6 +70,13 @@ export async function GET(req: Request) {
         isOpening: { $ne: true },
       })
         .select("category description amountNet vatRate date")
+        .lean(),
+      Payment.find({
+        partyId: b._id,
+        direction: "receive",
+        date: { $gte: start, $lt: end },
+      })
+        .select("amount")
         .lean(),
     ]);
 
@@ -111,7 +118,13 @@ export async function GET(req: Request) {
     expenseNet = roundMoney(expenseNet);
     expenseGross = roundMoney(expenseGross);
 
-    const contribution = roundMoney(ciro - transferGross - expenseGross);
+    let tahsilat = 0;
+    for (const p of payments) tahsilat += p.amount ?? 0;
+    tahsilat = roundMoney(tahsilat);
+
+    const contribution = roundMoney(
+      ciro - transferGross - expenseGross + tahsilat
+    );
 
     results.push({
       partyId: id,

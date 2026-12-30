@@ -16,6 +16,7 @@ const PAGE_LABELS: { href: string; label: string }[] = [
   { href: "/kasa", label: "Kasa" },
   { href: "/kar-zarar", label: "Kar / zarar" },
   { href: "/tepsi", label: "Günlük satışlar" },
+  { href: "/tepsi/sube", label: "Glyfada şube" },
   { href: "/cari/hesap-ozeti", label: "Hesap özeti" },
   { href: "/cari", label: "Cari" },
   { href: "/giderler", label: "Sabit giderler" },

@@ -12,7 +12,7 @@ const links = [
   { href: "/kasa", label: "Kasa", tone: "bg-[#e7f3ec] text-[#143d2b]" },
   { href: "/kar-zarar", label: "Kar / zarar", tone: "bg-[#e7f3ec] text-[#143d2b]" },
   { href: "/tepsi", label: "Günlük satışlar", tone: "bg-[#e7f3ec] text-[#143d2b]" },
-  { href: "/tepsi/sube", label: "Kendi şube", tone: "bg-[#e7f3ec] text-[#143d2b]" },
+  { href: "/tepsi/sube", label: "Glyfada şube", tone: "bg-[#e7f3ec] text-[#143d2b]" },
   { href: "/tepsi/aylik", label: "Aylık satışlar", tone: "bg-[#e7f3ec] text-[#143d2b]" },
   { href: "/cari", label: "Cari", tone: "bg-[#e7f0f8] text-[#163a66]" },
   { href: "/cari/hesap-ozeti", label: "Hesap özeti", tone: "bg-[#e7f0f8] text-[#163a66]" },
@@ -55,13 +55,13 @@ export function AppShell({
               <SignOutButton />
             </div>
           </div>
-          <nav className="mx-auto flex max-w-6xl gap-0.5 overflow-x-auto px-4 pb-3">
+          <nav className="mx-auto grid max-w-6xl grid-cols-8 gap-0.5 px-4 pb-3">
             {links.map((l) => (
               <Link
                 key={l.href}
                 href={l.href}
                 className={cn(
-                  "shrink-0 whitespace-nowrap rounded px-2.5 py-1.5 text-sm",
+                  "rounded px-1.5 py-1.5 text-center text-xs leading-tight sm:px-2 sm:text-sm",
                   l.tone,
                   "hover:opacity-80"
                 )}

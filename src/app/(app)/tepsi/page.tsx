@@ -1013,7 +1013,7 @@ export default function TepsiPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Link href="/tepsi/sube" className={btnGhost}>
-              Kendi şube ciro →
+              Glyfada şube ciro →
             </Link>
             <Link href="/tepsi/aylik" className={btnGhost}>
               Aylık ürün özeti →
@@ -1500,10 +1500,10 @@ export default function TepsiPage() {
 
           {selectedIsOwned ? (
             <p className="text-sm text-(--muted)">
-              Kendi şube: iç transfer (özel fiyat) · stok düşer · şirket cirosu /
+              Glyfada şube: iç transfer (özel fiyat) · stok düşer · şirket cirosu /
               alacak yazılmaz. Dükkân cirosu{" "}
               <Link href="/tepsi/sube" className="underline">
-                Kendi şube
+                Glyfada şube
               </Link>{" "}
               sayfasından.
             </p>

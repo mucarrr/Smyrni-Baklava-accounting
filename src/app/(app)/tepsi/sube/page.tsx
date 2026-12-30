@@ -5,19 +5,27 @@ import Link from "next/link";
 import {
   PageHeader,
   Panel,
-  Field,
-  inputClass,
   btnPrimary,
   btnGhost,
 } from "@/components/ui/primitives";
 import {
   formatEur,
+  formatDateTr,
   todayInputValue,
   currentMonthInput,
-  formatDateTr,
+  upperTr,
 } from "@/lib/utils";
 import { readJsonBody, jsonErrorMessage } from "@/lib/http";
-import { SearchableSelect } from "@/components/ui/SearchableSelect";
+import { BranchCiroPanel } from "./BranchCiroPanel";
+import {
+  ExpenseTable,
+  PaymentTable,
+  TransferTable,
+  type ExpenseRow,
+  type PaymentRow,
+  type TransferRow,
+} from "./BranchMonthLists";
+import { SummaryCard } from "./SummaryCard";
 
 type Party = { _id: string; name: string; type?: string; owned?: boolean };
 
@@ -27,25 +35,48 @@ type CiroRow = {
   cashAmount: number;
   bankAmount: number;
   note?: string;
-  partyId?: { _id?: string; name?: string } | string;
 };
 
-type BranchReport = {
+type BranchOzet = {
   partyId: string;
   name: string;
-  ciro: { cash: number; bank: number; total: number; days: number };
-  transfer: { net: number; gross: number; count: number };
-  gider: {
+  label: string;
+  remaining: number;
+  devir: {
+    total: number;
+    paid: number;
+    remaining: number;
+    rows: {
+      id: string;
+      date: string;
+      note: string;
+      total: number;
+      paid: number;
+      remaining: number;
+    }[];
+  };
+  ciro: {
+    cash: number;
+    bank: number;
+    total: number;
+    days: number;
+    rows: CiroRow[];
+  };
+  transfer: {
     net: number;
     gross: number;
     count: number;
-    rows: {
-      _id: string;
-      category: string;
-      description?: string;
-      net: number;
-      gross: number;
-    }[];
+    rows: TransferRow[];
+  };
+  payments: { total: number; count: number; rows: PaymentRow[] };
+  gider: {
+    net: number;
+    gross: number;
+    paid: number;
+    remaining: number;
+    count: number;
+    rows: ExpenseRow[];
+    unlinkedRows: ExpenseRow[];
   };
   sonuc: number;
 };
@@ -57,10 +88,8 @@ export default function SubeCiroPage() {
   const [cash, setCash] = useState("");
   const [bank, setBank] = useState("");
   const [note, setNote] = useState("");
-  const [ciros, setCiros] = useState<CiroRow[]>([]);
   const [month, setMonth] = useState(currentMonthInput());
-  const [report, setReport] = useState<BranchReport[]>([]);
-  const [reportLabel, setReportLabel] = useState("");
+  const [ozet, setOzet] = useState<BranchOzet | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [msgError, setMsgError] = useState(false);
@@ -72,7 +101,7 @@ export default function SubeCiroPage() {
         label: b.name,
         keywords: `şube ${b.name}`,
       })),
-    [branches]
+    [branches],
   );
 
   async function loadBranches() {
@@ -83,33 +112,21 @@ export default function SubeCiroPage() {
     if (!partyId && owned[0]) setPartyId(owned[0]._id);
   }
 
-  async function loadCiros(pid: string) {
-    if (!pid) {
-      setCiros([]);
+  async function loadOzet() {
+    if (!partyId) {
+      setOzet(null);
       return;
     }
-    const res = await fetch(
-      `/api/branch-ciro?partyId=${encodeURIComponent(pid)}&month=${encodeURIComponent(month)}`
-    );
-    const data = await readJsonBody(res);
-    setCiros(Array.isArray(data) ? data : []);
-  }
-
-  async function loadReport() {
-    const qs = new URLSearchParams({ month });
-    if (partyId) qs.set("partyId", partyId);
-    const res = await fetch(`/api/reports/sube-kar-zarar?${qs}`);
-    const data = await readJsonBody<{
-      label?: string;
-      branches?: BranchReport[];
-    }>(res);
+    const qs = new URLSearchParams({ month, partyId });
+    const res = await fetch(`/api/reports/sube-ozet?${qs}`);
+    const data = await readJsonBody<BranchOzet>(res);
     if (!res.ok) {
       setMsgError(true);
       setMsg(jsonErrorMessage(data, "Rapor alınamadı"));
+      setOzet(null);
       return;
     }
-    setReportLabel(data?.label ?? "");
-    setReport(Array.isArray(data?.branches) ? data!.branches! : []);
+    setOzet(data);
   }
 
   useEffect(() => {
@@ -117,8 +134,7 @@ export default function SubeCiroPage() {
   }, []);
 
   useEffect(() => {
-    if (partyId) loadCiros(partyId);
-    loadReport();
+    loadOzet();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partyId, month]);
 
@@ -154,10 +170,9 @@ export default function SubeCiroPage() {
       setBank("");
       setNote("");
       setMsg(
-        `Ciro kaydedildi (şube K/Z) · ${formatEur(Number(cash || 0) + Number(bank || 0))} — kasa yok`
+        `Ciro kaydedildi (şube K/Z) · ${formatEur(Number(cash || 0) + Number(bank || 0))} — kasa yok`,
       );
-      loadCiros(partyId);
-      loadReport();
+      loadOzet();
     } finally {
       setBusy(false);
     }
@@ -171,25 +186,28 @@ export default function SubeCiroPage() {
       setMsg("Silinemedi");
       return;
     }
-    loadCiros(partyId);
-    loadReport();
+    loadOzet();
   }
 
-  const selectedReport = report.find((r) => r.partyId === partyId) ?? report[0];
+  const ciros = ozet?.ciro.rows ?? [];
+  const giderRows = [
+    ...(ozet?.gider.rows ?? []),
+    ...(ozet?.gider.unlinkedRows ?? []),
+  ];
 
   return (
     <div>
       <div className="print:hidden">
         <PageHeader
-          title="Kendi şube"
-          description="Dükkân cirosu sadece şube K/Z içindir (merkez kasaya yazılmaz). Merkeze para gelince Alacaklar’dan manuel tahsilat gir."
+          title="Glyfada şube"
+          description="Ciro, sevkiyat, tahsilat ve şube giderleri. Dükkân cirosu merkez kasaya yazılmaz; merkeze para gelince tahsilat girilir."
           actions={
             <div className="flex flex-wrap items-end gap-2">
               <button
                 type="button"
                 className={btnPrimary}
                 onClick={() => window.print()}
-                disabled={!selectedReport}
+                disabled={!ozet}
               >
                 Yazdır / PDF
               </button>
@@ -201,7 +219,7 @@ export default function SubeCiroPage() {
         />
       </div>
 
-      {selectedReport ? (
+      {ozet ? (
         <div className="mb-4 hidden print:block">
           <div className="mb-3 flex items-end justify-between border-b-2 border-[#1f6b4a] pb-2">
             <div>
@@ -209,10 +227,10 @@ export default function SubeCiroPage() {
                 SMYRNI
               </p>
               <h1 className="text-lg leading-tight font-semibold">
-                Kendi şube · {selectedReport.name}
+                Glyfada şube · {ozet.name}
               </h1>
               <p className="text-xs text-[#5a6a60] capitalize">
-                {reportLabel || month} · çıktı{" "}
+                {ozet.label || month} · çıktı{" "}
                 {new Date().toLocaleDateString("tr-TR")}
               </p>
             </div>
@@ -221,7 +239,7 @@ export default function SubeCiroPage() {
                 ŞUBE K/Z
               </p>
               <p className="text-lg font-semibold text-[#1f6b4a]">
-                {formatEur(selectedReport.sonuc)}
+                {formatEur(ozet.sonuc)}
               </p>
             </div>
           </div>
@@ -239,166 +257,146 @@ export default function SubeCiroPage() {
       {!branches.length ? (
         <Panel className="mb-4 print:hidden">
           <p className="text-sm text-(--muted)">
-            Önce <Link href="/cari" className="underline">Cari</Link>’de şube
-            ekleyip <strong>Kendi şube (Smyrni)</strong> işaretleyin.
+            Önce{" "}
+            <Link href="/cari" className="underline">
+              Cari
+            </Link>
+            ’de şube ekleyip <strong>Kendi şube (Smyrni)</strong> işaretleyin.
           </p>
         </Panel>
       ) : null}
 
-      <Panel className="mb-4 print:border print:p-2">
-        <div className="mb-3 grid gap-3 md:grid-cols-3 print:hidden">
-          <Field label="Şube">
-            <SearchableSelect
-              value={partyId}
-              onChange={setPartyId}
-              options={branchOptions}
-              placeholder="Kendi şube"
-            />
-          </Field>
-          <Field label="Ay (rapor / liste)">
-            <input
-              className={inputClass}
-              type="month"
-              value={month}
-              onChange={(e) => setMonth(e.target.value)}
-            />
-          </Field>
-        </div>
+      <BranchCiroPanel
+        branchOptions={branchOptions}
+        partyId={partyId}
+        month={month}
+        date={date}
+        cash={cash}
+        bank={bank}
+        note={note}
+        busy={busy}
+        rows={ciros}
+        onPartyId={setPartyId}
+        onMonth={setMonth}
+        onDate={setDate}
+        onCash={setCash}
+        onBank={setBank}
+        onNote={setNote}
+        onSubmit={submit}
+        onRemove={removeCiro}
+      />
 
-        <h3 className="mb-2 rounded-md bg-[#1d4e89] px-3 py-1.5 text-sm font-semibold text-white">
-          Günlük ciro
-        </h3>
-        <form
-          onSubmit={submit}
-          className="mb-4 grid gap-3 md:grid-cols-2 lg:grid-cols-5 print:hidden"
-        >
-          <Field label="Tarih">
-            <input
-              className={inputClass}
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              required
-            />
-          </Field>
-          <Field label="Nakit">
-            <input
-              className={inputClass}
-              type="number"
-              step="any"
-              min="0"
-              value={cash}
-              onChange={(e) => setCash(e.target.value)}
-            />
-          </Field>
-          <Field label="Banka">
-            <input
-              className={inputClass}
-              type="number"
-              step="any"
-              min="0"
-              value={bank}
-              onChange={(e) => setBank(e.target.value)}
-            />
-          </Field>
-          <Field label="Not">
-            <input
-              className={inputClass}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </Field>
-          <div className="flex items-end">
-            <button className={btnPrimary} type="submit" disabled={busy}>
-              Kaydet
-            </button>
-          </div>
-        </form>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-(--line) bg-[#e7f0f8] text-[#163a66]">
-                <th className="px-2 py-1.5">Tarih</th>
-                <th className="px-2 py-1.5">Nakit</th>
-                <th className="px-2 py-1.5">Banka</th>
-                <th className="px-2 py-1.5">Toplam</th>
-                <th className="px-2 py-1.5 print:hidden" />
-              </tr>
-            </thead>
-            <tbody>
-              {ciros.map((c) => (
-                <tr key={c._id} className="border-b border-(--line)/60">
-                  <td className="px-2 py-2">{formatDateTr(c.date)}</td>
-                  <td className="px-2 py-2 tabular-nums text-[#1d4e89]">
-                    {formatEur(c.cashAmount)}
-                  </td>
-                  <td className="px-2 py-2 tabular-nums text-[#1f6b4a]">
-                    {formatEur(c.bankAmount)}
-                  </td>
-                  <td className="px-2 py-2 font-medium tabular-nums">
-                    {formatEur(
-                      (c.cashAmount ?? 0) + (c.bankAmount ?? 0)
-                    )}
-                  </td>
-                  <td className="px-2 py-2 text-right print:hidden">
-                    <button
-                      type="button"
-                      className={btnGhost}
-                      onClick={() => removeCiro(c._id)}
-                    >
-                      Sil
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {!ciros.length ? (
-                <tr>
-                  <td colSpan={5} className="px-2 py-3 text-(--muted)">
-                    Bu ay ciro yok
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
-
-      {selectedReport ? (
-        <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {ozet ? (
+        <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
           <SummaryCard
             label="Ciro (brüt)"
-            value={selectedReport.ciro.total}
+            value={ozet.ciro.total}
             tone="green"
           />
           <SummaryCard
             label="Transfer (özel fiyat)"
-            value={selectedReport.transfer.gross}
+            value={ozet.transfer.gross}
             tone="gold"
           />
           <SummaryCard
-            label="Giderler"
-            value={selectedReport.gider.gross}
-            tone="rose"
+            label="Tahsilat"
+            value={ozet.payments.total}
+            tone="blue"
           />
+          <SummaryCard label="Giderler" value={ozet.gider.gross} tone="rose" />
           <SummaryCard
-            label="Şube sonuç"
-            value={selectedReport.sonuc}
-            emphasize
+            label="Devir kalan"
+            value={ozet.devir?.remaining ?? 0}
+            tone="gold"
           />
+          <SummaryCard label="Açık alacak" value={ozet.remaining} tone="gold" />
+          <SummaryCard label="Şube sonuç" value={ozet.sonuc} emphasize />
         </div>
       ) : null}
 
+      {ozet?.devir?.rows.length ? (
+        <Panel className="mb-4 print:border print:p-2">
+          <SectionBand
+            title="Devir tutarı"
+            total={ozet.devir.remaining}
+            bar="#9a6412"
+          />
+          <p className="mb-2 text-xs text-(--muted)">
+            GLYFADA SUBE SATIN ALMA açılış borcu. Borçlarda durur; şube
+            alacağına, şube K/Z ve şirket kar/zararına yazılmaz.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-120 text-left text-sm">
+              <thead>
+                <tr className="border-b border-(--line) bg-[#fbf3df] text-[#5c3b08]">
+                  <th className="px-2 py-1.5">Tarih</th>
+                  <th className="px-2 py-1.5">Not</th>
+                  <th className="px-2 py-1.5 text-right">Devir</th>
+                  <th className="px-2 py-1.5 text-right">Ödenen</th>
+                  <th className="px-2 py-1.5 text-right">Kalan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ozet.devir.rows.map((r) => (
+                  <tr key={r.id} className="border-b border-(--line)/60">
+                    <td className="px-2 py-2">{formatDateTr(r.date)}</td>
+                    <td className="px-2 py-2">{r.note}</td>
+                    <td className="px-2 py-2 text-right tabular-nums">
+                      {formatEur(r.total)}
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums">
+                      {formatEur(r.paid)}
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums">
+                      {formatEur(r.remaining)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      ) : null}
+
+      <Panel className="mb-4 print:border print:p-2">
+        <SectionBand
+          title="Sevkiyat / iç transfer"
+          total={ozet?.transfer.gross ?? 0}
+          bar="#9a6412"
+        />
+        <TransferTable rows={ozet?.transfer.rows ?? []} />
+      </Panel>
+
+      <Panel className="mb-4 print:border print:p-2">
+        <SectionBand
+          title="Tahsilat / ödemeler"
+          total={ozet?.payments.total ?? 0}
+          bar="#1f6b4a"
+        />
+        <PaymentTable rows={ozet?.payments.rows ?? []} />
+      </Panel>
+
+      <Panel className="mb-4 print:border print:p-2">
+        <SectionBand
+          title="Şube giderleri"
+          total={ozet?.gider.gross ?? 0}
+          bar="#6b3a4e"
+        />
+        <ExpenseTable rows={giderRows} />
+      </Panel>
+
       <Panel className="print:border print:p-2">
-        <h3 className="mb-2 rounded-md bg-[#1f6b4a] px-3 py-1.5 text-sm font-semibold text-white">
-          Aylık şube K/Z {reportLabel ? `· ${reportLabel}` : ""}
-        </h3>
-        {!selectedReport ? (
+        <SectionBand
+          title={`Aylık şube K/Z ${ozet?.label ? `· ${ozet.label}` : ""}`}
+          total={ozet?.sonuc ?? 0}
+          bar="#1f6b4a"
+        />
+        {!ozet ? (
           <p className="text-sm text-(--muted)">Rapor yok</p>
         ) : (
           <div className="space-y-3 text-sm">
             <p className="inline-block rounded-md bg-[#e7f3ec] px-2 py-1 text-[#143d2b]">
-              Şube · <span className="font-medium">{selectedReport.name}</span>
+              Şube · <span className="font-medium">{ozet.name}</span>
             </p>
             <div className="overflow-x-auto">
               <table className="w-full min-w-80 text-left text-sm">
@@ -413,72 +411,60 @@ export default function SubeCiroPage() {
                     <td className="px-2 py-2">
                       Ciro
                       <span className="ml-1 text-(--muted)">
-                        (nakit {formatEur(selectedReport.ciro.cash)} · banka{" "}
-                        {formatEur(selectedReport.ciro.bank)})
+                        (nakit {formatEur(ozet.ciro.cash)} · banka{" "}
+                        {formatEur(ozet.ciro.bank)})
                       </span>
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums text-[#1f6b4a]">
-                      {formatEur(selectedReport.ciro.total)}
+                      {formatEur(ozet.ciro.total)}
                     </td>
                   </tr>
                   <tr className="border-t border-(--line)">
                     <td className="px-2 py-2">
                       Transfer (özel fiyat)
                       <span className="ml-1 text-(--muted)">
-                        · {selectedReport.transfer.count} sevkiyat
+                        · {ozet.transfer.count} sevkiyat
                       </span>
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums text-[#9a6412]">
-                      −{formatEur(selectedReport.transfer.gross)}
+                      −{formatEur(ozet.transfer.gross)}
                     </td>
                   </tr>
                   <tr className="border-t border-(--line)">
                     <td className="px-2 py-2">
                       Giderler
                       <span className="ml-1 text-(--muted)">
-                        · {selectedReport.gider.count} kayıt
+                        · {ozet.gider.count} kayıt
                       </span>
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums text-[#6b3a4e]">
-                      −{formatEur(selectedReport.gider.gross)}
+                      −{formatEur(ozet.gider.gross)}
+                    </td>
+                  </tr>
+                  <tr className="border-t border-(--line)">
+                    <td className="px-2 py-2">
+                      Tahsilat
+                      <span className="ml-1 text-(--muted)">
+                        · {ozet.payments.count} kayıt · merkez kasada
+                      </span>
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums text-[#1f6b4a]">
+                      +{formatEur(ozet.payments.total)}
                     </td>
                   </tr>
                   <tr className="border-t border-(--line) bg-(--accent-soft) font-semibold">
                     <td className="px-2 py-2.5">Sonuç</td>
                     <td
                       className={`px-2 py-2.5 text-right tabular-nums ${
-                        selectedReport.sonuc < 0 ? "text-red-700" : ""
+                        ozet.sonuc < 0 ? "text-red-700" : ""
                       }`}
                     >
-                      {formatEur(selectedReport.sonuc)}
+                      {formatEur(ozet.sonuc)}
                     </td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            {selectedReport.gider.rows.length ? (
-              <div>
-                <h4 className="mb-2 rounded-md bg-[#6b3a4e] px-3 py-1.5 text-sm font-semibold text-white">
-                  Gider detay
-                </h4>
-                <ul className="space-y-1 text-(--muted)">
-                  {selectedReport.gider.rows.map((r) => (
-                    <li
-                      key={r._id}
-                      className="flex justify-between gap-3 border-b border-(--line)/50 py-1"
-                    >
-                      <span>
-                        {r.category}
-                        {r.description ? ` · ${r.description}` : ""}
-                      </span>
-                      <span className="tabular-nums text-[#6b3a4e]">
-                        {formatEur(r.gross)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
           </div>
         )}
       </Panel>
@@ -486,46 +472,22 @@ export default function SubeCiroPage() {
   );
 }
 
-const CARD_TONE = {
-  green: { bar: "#1f6b4a", soft: "#e7f3ec", ink: "#143d2b" },
-  gold: { bar: "#9a6412", soft: "#fbf3df", ink: "#5c3b08" },
-  rose: { bar: "#6b3a4e", soft: "#f7eef2", ink: "#6b3a4e" },
-  blue: { bar: "#1d4e89", soft: "#e7f0f8", ink: "#163a66" },
-  total: { bar: "#143d2b", soft: "#1f6b4a", ink: "#ffffff" },
-} as const;
-
-function SummaryCard({
-  label,
-  value,
-  emphasize,
-  tone = "blue",
+function SectionBand({
+  title,
+  total,
+  bar,
 }: {
-  label: string;
-  value: number;
-  emphasize?: boolean;
-  tone?: keyof typeof CARD_TONE;
+  title: string;
+  total: number;
+  bar: string;
 }) {
-  const colors = CARD_TONE[emphasize ? "total" : tone];
   return (
     <div
-      className="rounded-lg border border-black px-3 py-3"
-      style={{
-        background: colors.soft,
-        color: colors.ink,
-      }}
+      className="mb-2 flex items-center justify-between rounded-md px-3 py-2 text-sm text-white"
+      style={{ background: bar }}
     >
-      <div
-        className="mb-1 h-1 w-8 rounded-full"
-        style={{ background: colors.bar }}
-      />
-      <div className="text-xs">{label}</div>
-      <div
-        className={`mt-1 text-lg font-medium tabular-nums ${
-          emphasize && value < 0 ? "text-red-200" : ""
-        }`}
-      >
-        {formatEur(value)}
-      </div>
+      <h3 className="font-semibold tracking-wide">{upperTr(title)}</h3>
+      <span className="font-semibold tabular-nums">{formatEur(total)}</span>
     </div>
   );
 }

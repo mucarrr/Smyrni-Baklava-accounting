@@ -363,7 +363,7 @@ function ReportBody() {
                 tone="green"
               />
               <p className="flex items-end text-xs text-(--muted) sm:col-span-1 lg:col-span-3">
-                Kendi şube cirosu merkez gelire dahil değil. Detay: Kendi şube /
+                Glyfada şube cirosu merkez gelire dahil değil. Detay: Glyfada şube /
                 şube K/Z.
               </p>
             </div>
